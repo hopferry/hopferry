@@ -36,8 +36,11 @@ jobs:
           java-version: '17'
       - run: |
           rustup target add aarch64-linux-android
-          cargo install cargo-ndk --locked
-          cargo ndk -t arm64-v8a -p 31 -o ../app/android/app/src/main/jniLibs build --locked --release
+          ndk=$(find "$ANDROID_HOME/ndk" -name aarch64-linux-android31-clang | sort -V | tail -1)
+          test -x "$ndk"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk"
+          cargo build --target aarch64-linux-android --locked --release
+          install -Dm755 target/aarch64-linux-android/release/libhopferry.so ../app/android/app/src/main/jniLibs/arm64-v8a/libhopferry.so
         working-directory: core
       - run: flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }}
         working-directory: app
