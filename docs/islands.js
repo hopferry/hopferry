@@ -125,6 +125,27 @@ house(west,-.48,.18,1.04,0xf65c49,.28);
 house(east,.43,-.37,1,0xffaf48,-.23);
 house(east,.49,1.45,.55,0xef6258,-.19);
 pine(rock,-.47,.37,.38);
+// Stepping stones run from each front door to the kerb, with planting beside them.
+function path(g,points){
+  const curve=new T.CatmullRomCurve3(points.map(([x,z])=>V(x,.05,z)));
+  const count=Math.round(curve.getLength()/.235);
+  for(let i=0;i<=count;i++){
+    const p=curve.getPointAt(i/count);
+    const stone=cone(g,p.x,p.y,p.z,.095,.105,.05,i%2?0xfbe6c4:0xe6d3cf,7);
+    stone.rotation.y=i*1.3;stone.scale.z=.82;
+  }
+}
+path(west,[[-.2,1.13],[.1,1.34],[.55,1.2],[.94,.86]]);
+path(east,[[.2,.62],[-.2,.68],[-.72,.56],[-1,.45]]);
+function shrub(g,x,z,size,bloom){
+  const bush=group(g,x,.04,z);bush.name='roadside';bush.scale.setScalar(size);
+  for(const [dx,dy,dz,r] of [[0,.15,0,.2],[.17,.1,.05,.14],[-.16,.11,.04,.15]]){
+    mesh(bush,new T.IcosahedronGeometry(r,1),0x1f9c78,dx,dy,dz);
+  }
+  for(const [dx,dy,dz] of [[.02,.33,.07],[.19,.2,.14],[-.17,.23,.13],[.06,.18,.2]])ball(bush,dx,dy,dz,.038,bloom);
+}
+for(const [x,z,size,bloom] of [[-1.15,1.26,1,0xffa6c9],[-.62,1.62,.8,gold],[.22,1.79,.75,cream],[-1.97,.12,.8,gold],[1.12,-1.64,.8,0xffa6c9]])shrub(west,x,z,size,bloom);
+for(const [x,z,size,bloom] of [[-.62,1.12,.85,0xffa6c9],[-.62,1.99,.8,gold],[1.5,1.36,.8,cream],[1.98,.16,.85,0xffa6c9],[-.96,-1.75,.75,gold]])shrub(east,x,z,size,bloom);
 for(let i=0;i<5;i++)cone(rock,.14,.25+i*.46,0,.44-i*.041,.48-i*.041,.47,i%2?orange:cream);
 cone(rock,.14,2.32,0,.5,.45,.13,ink);
 cone(rock,.14,2.64,0,.28,.28,.52,gold);
@@ -142,7 +163,7 @@ const beamGeo=new T.ConeGeometry(.54,2.55,24,1,true);
 const beamMaterial=new T.ShaderMaterial({
   transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
   vertexShader:'varying float f;void main(){f=uv.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:'varying float f;void main(){gl_FragColor=vec4(1.,.78,.38,.25*f*f);}'
+  fragmentShader:'varying float f;void main(){gl_FragColor=vec4(1.,.78,.38,.62*f*f);}'
 });
 const beam=new T.Mesh(beamGeo,beamMaterial);beam.rotation.z=Math.PI/2;beam.position.x=1.27;beacon.add(beam);
 const gulls=group(world,-.55,4.33,-3.6);
@@ -172,15 +193,16 @@ for(const side of [-1,1]){
   }
   const arch=new T.QuadraticBezierCurve3(V(-1.54,-1.05,side*.84),V(0,.33,side*.84),V(1.54,-1.05,side*.84));
   mesh(bridge,new T.TubeGeometry(arch,24,.12,8,false),cream,0,0,0);
+  // End the railings before the turning circles, where the car's tail swings wide.
   for(let j=-3;j<=3;j++){
-    const x=j*.67;
+    const x=j*.53;
     box(bridge,x,.16,side*1.06,.077,.38,.077,ink).name='roadside';
     if(Math.abs(j)===3){
       box(bridge,x,.49,side*1.06,.076,.58,.076,ink).name='roadside';
       ball(bridge,x,.82,side*1.06,.115,0xffdd95,true);
     }
   }
-  box(bridge,0,.32,side*1.06,4.12,.07,.07,cream).name='roadside';
+  box(bridge,0,.32,side*1.06,3.26,.07,.07,cream).name='roadside';
 }
 const car=group(bridge);
 car.name='car';
