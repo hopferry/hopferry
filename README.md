@@ -28,16 +28,16 @@ Every connected HopFerry device helps automatically over **Bluetooth or local Wi
 
 | Device | [Get the preview](https://github.com/hopferry/hopferry/releases) | Open it |
 | --- | --- | --- |
-| Android 12+ · ARM64 | [**HopFerry-Android-arm64.apk**](https://github.com/hopferry/hopferry/releases/download/v0.1.0-preview.1/HopFerry-Android-arm64.apk) | Open the APK on your phone. |
-| Windows 11 · x64 | [**HopFerry-Windows-x64.zip**](https://github.com/hopferry/hopferry/releases/download/v0.1.0-preview.1/HopFerry-Windows-x64.zip) | Extract the entire folder, then open `hopferry.exe`. |
+| Android 12+ · ARM64 | [**HopFerry-Android-arm64.apk**](https://github.com/hopferry/hopferry/releases/download/v0.2.0-preview.1/HopFerry-Android-arm64.apk) | Open the APK on your phone. |
+| Windows 11 · x64 | [**HopFerry-Windows-x64.zip**](https://github.com/hopferry/hopferry/releases/download/v0.2.0-preview.1/HopFerry-Windows-x64.zip) | Extract the entire folder, then open `hopferry.exe`. |
 
-Check each download against the [SHA-256 file](https://github.com/hopferry/hopferry/releases/download/v0.1.0-preview.1/SHA256SUMS.txt). The Windows app is unsigned and Windows may display a SmartScreen warning.
+Check each download against the [SHA-256 file](https://github.com/hopferry/hopferry/releases/download/v0.2.0-preview.1/SHA256SUMS.txt). The Windows app is unsigned and Windows may display a SmartScreen warning.
 
 <img align="right" src="https://raw.githubusercontent.com/hopferry/hopferry/main/preview.png" width="192" alt="Welcome screen showing a little ferry on the water">
 
 ### Meet your first friend
 
-1. **Join on two devices.** Choose a name, allow nearby device access and keep the app open. Everyone helps carry private messages.
+1. **Join on two devices.** Choose a name, allow nearby device access and decide whether HopFerry keeps helping after you close it. Everyone helps carry private messages while it runs.
 2. **Invite someone.** Choose **Add a friend**. One person creates a single-use invitation and shares it privately. The other scans it on Android or enters the code. Invitations expire in one hour.
 3. **Check both IDs.** Compare the ID shown for your friend with the one in their Settings. Both people confirm before sending.
 4. **Say hello.** A delivery confirmation has to travel back to you. No receipt yet? Your message might already have arrived.
@@ -77,9 +77,7 @@ HopFerry’s original code is available under the [Apache License 2.0](LICENSE).
 - [x] Automatic forwarding over nearby Bluetooth and local Wi-Fi connections
 - [x] Simulated house → car → house → car handoff and interrupted-transfer tests
 
-### Ready for the next preview
-
-These are on the main branch and not in the 0.1.0 downloads above.
+### New in 0.2.0
 
 - [x] Optional background helping: a quiet notification on Android, an icon beside the clock on Windows
 - [x] Optional automatic start after a phone restart or Windows sign-in
