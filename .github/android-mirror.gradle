@@ -1,0 +1,20 @@
+// Use Google's Maven Central mirror first on shared runners. The project's
+// normal Google, plugin portal and Maven Central repositories remain available.
+def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        google()
+        maven { url = centralMirror }
+        gradlePluginPortal()
+    }
+}
+beforeProject { project ->
+    project.buildscript.repositories {
+        google()
+        maven { url = centralMirror }
+    }
+    project.repositories {
+        google()
+        maven { url = centralMirror }
+    }
+}
