@@ -1,0 +1,61 @@
+@font-face{font-family:Jakarta;src:url(PlusJakartaSans.ttf);font-weight:200 800;font-display:swap}
+:root{--ink:#101c43;--blue:#3045e6;--paper:#faf9f4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:550 17px/1.6 Jakarta,sans-serif}
+a{color:inherit;text-decoration:none}
+header,footer,nav,.brand,.btn,.downloads,.stations,.explainer{display:flex;align-items:center}
+header,footer,main{width:min(94%,1320px);margin:auto}
+header,footer{justify-content:space-between;padding:24px 1.8%;gap:20px;font-size:15px;font-weight:700}
+.brand{font-size:24px;letter-spacing:-1.2px;font-weight:800;gap:10px}
+.brand img,#download img{border-radius:26%}
+nav{gap:32px}
+nav a:hover,footer a:hover,details a{color:var(--blue);text-decoration:underline}
+.btn{background:var(--blue);color:white;border-radius:50px;display:inline-flex;padding:16px 26px;font-weight:750;gap:18px;transition:transform .2s,background .2s}
+.btn:hover,#next:hover{transform:translateY(-3px);background:#182aaf}
+.small{padding:12px 20px;background:var(--ink)}
+section{text-align:center;padding:clamp(60px,7vw,108px) 0;scroll-margin-top:12px}
+.hero{padding:clamp(26px,4vw,58px) 0 0}
+h1,h2{font-size:clamp(46px,7.75vw,112px);line-height:1.01;letter-spacing:-.074em;font-weight:800;margin:0}
+em{font-style:normal;color:var(--blue)}
+p{max-width:540px;margin:24px auto;line-height:1.6;text-wrap:pretty}
+.hero p{font-size:clamp(17px,1.5vw,21px);margin:23px auto 27px;max-width:590px}
+.scene{position:relative;border-radius:clamp(25px,3vw,50px);margin-top:48px}
+.scene img{width:100%;height:clamp(350px,44vw,560px);object-fit:cover;display:block;border-radius:inherit}
+.bubble{position:absolute;padding:13px 19px;font-size:clamp(12px,1.4vw,19px);font-weight:700;letter-spacing:-.02em;box-shadow:0 10px 30px #0b154e29;background:white;border-radius:24px 24px 24px 5px;left:10%;top:19%;animation:bob 5s ease-in-out infinite}
+.bubble small{font-size:.65em;opacity:.8;margin-left:8px;font-weight:600}
+.to{background:var(--blue);color:white;inset:auto 9% 12% auto;border-radius:24px 24px 5px 24px;animation-delay:-2s}
+@keyframes bob{50%{transform:translateY(-6px)}}
+h2{font-size:clamp(38px,5vw,72px);letter-spacing:-.06em}
+.eyebrow,#step{color:var(--blue);font-weight:800;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:16px}
+.route{max-width:815px;background:white;border:1px solid #e1e4f0;border-radius:32px;margin:38px auto 20px;padding:36px 5%}
+.stations{justify-content:space-between;position:relative}
+.stations:before{content:"";position:absolute;inset:40px 11% auto;border-top:3px dashed #bbc2f1}
+button{cursor:pointer;border:none;font:inherit;color:inherit}
+.stations button{position:relative;width:24%;padding:0;background:none;font-size:15px;font-weight:750}
+svg{display:block;width:80px;height:80px;margin:0 auto 12px;padding:18px;stroke:currentColor;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;background:#f1f3ff;border-radius:50%}
+[aria-pressed=true] svg,#next{background:var(--blue);color:white}
+.explainer{margin-top:28px;gap:18px;text-align:left;border-top:1px solid #e4e6f8;padding-top:20px;justify-content:space-between}
+.explainer p{margin:6px 0 0;min-height:5em}
+#next{flex:0 0 50px;height:50px;border-radius:100%;font-size:25px}
+.note{font-size:14px;opacity:.83;margin:18px auto 0}
+#download{background:#122051;color:white;border-radius:36px;padding-inline:18px}
+#download h2{margin-top:18px}
+.downloads{gap:12px;justify-content:center;flex-wrap:wrap;margin:30px auto}
+.downloads a{background:#68f2d9;color:var(--ink);font-size:19px}
+.downloads a+a{background:white}
+.downloads small{font-size:13px}
+#questions{max-width:760px;margin:auto;padding-inline:10px}
+#questions h2{margin-bottom:36px}
+details{border-bottom:1px solid #ccd1df;text-align:left;padding:20px 0}
+summary{font-size:clamp(16px,2vw,20px);font-weight:750;cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:20px}
+summary:after{content:'+';color:var(--blue)}
+[open] summary:after{content:'−'}
+details p{max-width:100%;margin:12px 0}
+footer{border-top:1px solid #ccd1df;flex-wrap:wrap}
+footer .brand{margin-right:auto}
+@media(max-width:760px){
+nav{display:none}header,footer{padding:18px 0;gap:10px}.brand{font-size:20px}.small{font-size:13px;padding:11px 14px}
+p{padding-inline:10px;font-size:16px}.scene{margin-top:32px}.scene img{object-position:57% center}.from{left:5%;top:10%}.to{right:5%;bottom:8%}
+.route{padding:22px 12px}.stations button{font-size:11px}svg{width:54px;height:54px;padding:12px}.stations:before{top:27px}.explainer p{padding:0;font-size:14px;min-height:8em}
+.downloads a{justify-content:space-between;width:min(100%,310px);font-size:16px;padding:15px 20px;gap:8px}footer .brand{width:100%}}
+@media(prefers-reduced-motion:reduce){.bubble{animation:none}.btn{transition:none}}
