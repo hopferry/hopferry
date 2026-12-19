@@ -9,6 +9,7 @@ const messages = [
 let current = 0;
 function show(i) {
   current = i;
+  window.dispatchEvent(new CustomEvent("route-step",{detail:i}));
   stops.forEach((stop, j) => stop.setAttribute('aria-pressed', i === j));
   document.querySelector('#step').textContent = '0' + (i + 1) + ' / 04';
   story.textContent = messages[i];

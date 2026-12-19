@@ -7,7 +7,7 @@
     <a href="https://hopferry.github.io/hopferry/">Website</a> &nbsp; · &nbsp;
     <a href="https://github.com/hopferry/hopferry/releases">Downloads</a> &nbsp; · &nbsp;
     <a href="https://hopferry.github.io/hopferry/#journey">Try the interactive journey</a> &nbsp; · &nbsp;
-    <a href="CONTRIBUTING.md">Contribute</a>
+    <a href="#roadmap">Roadmap</a> &nbsp; · &nbsp; <a href="CONTRIBUTING.md">Contribute</a>
   </p>
   <a href="https://github.com/hopferry/hopferry/actions/workflows/check.yml"><img alt="Android and Windows build status" src="https://github.com/hopferry/hopferry/actions/workflows/check.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-3146e7"></a>
@@ -66,3 +66,30 @@ Real-world reports are especially useful. Tell us which two devices met, how lon
 ## License
 
 HopFerry’s original code is available under the [Apache License 2.0](LICENSE). Plus Jakarta Sans is distributed under its [SIL Open Font License](app/fonts/OFL.txt). See [third-party notices](THIRD_PARTY.md).
+
+## Roadmap
+
+### Working in the preview
+
+- [x] Android and Windows clients with one-time invitations and mutual confirmation
+- [x] Encrypted text, local history and delivery confirmations
+- [x] Automatic forwarding over nearby Bluetooth and local Wi-Fi connections
+- [x] Simulated house → car → house → car handoff and interrupted-transfer tests
+
+### Next up · reliability first
+
+- [ ] Measure real handoff times on Android and Windows, including locked screens and short encounters.
+- [ ] Compare battery use during a day of walking, stationary use and travel.
+- [ ] Prioritise unseen messages during short encounters and reduce redundant copies.
+- [ ] Test queue exhaustion, replay protection and recovery after interrupted pairing.
+- [ ] Improve status messages when the radios are off or a delivery expires.
+- [ ] Arrange an independent protocol review and evaluate forward secrecy before recommending sensitive use.
+- [ ] Sign Windows releases with a trusted publisher identity.
+
+### Further out · ideas to explore
+
+- [ ] Small group conversations and optional voice notes with strict size limits.
+- [ ] Wi-Fi Direct and support for dedicated long-range radios.
+- [ ] Low-power stationary helpers for community spaces.
+
+Priorities may change as we test on real devices. [Share an idea or a field report](https://github.com/hopferry/hopferry/issues).

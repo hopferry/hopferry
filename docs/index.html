@@ -5,34 +5,49 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HopFerry — Offline messages, carried by neighbours</title>
 <meta name="description" content="Send private messages without internet. Nearby Android phones and Windows PCs carry them over Bluetooth and local Wi-Fi.">
-<meta name="theme-color" content="#faf9f4">
+<meta name="theme-color" content="#0e1436">
 <meta property="og:title" content="HopFerry • Messages without internet">
 <meta property="og:image" content="https://hopferry.github.io/hopferry/fjord.webp">
 <link rel="icon" href="avatar.png">
 <link rel="preload" as="font" type="font/ttf" href="PlusJakartaSans.ttf" crossorigin>
 <link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="coast.css">
 </head>
 <body>
-<header>
+<div class="sky"><header>
 <a class="brand" href="./"><img width="42" height="42" src="avatar.png" alt="">HopFerry</a>
-<nav><a href="#journey">How it works</a><a href="#questions">FAQs</a><a href="https://github.com/hopferry/hopferry">GitHub ↗</a></nav>
+<nav><a href="#journey">How it works</a><a href="#privacy">Privacy</a><a href="#questions">FAQs</a><a href="https://github.com/hopferry/hopferry">GitHub ↗</a></nav>
 <a class="btn small" href="#download">Get HopFerry ↓</a>
 </header>
-<main>
 <section class="hero">
+<div class="intro">
+<div class="tag"><i></i> Offline messenger · Early preview</div>
 <h1>Out of signal.<br><em>Still in touch.</em></h1>
 <p>Send private messages without internet. Nearby phones and computers help carry them to your friends.</p>
-<a class="btn" href="#download">Download the preview <span>↓</span></a>
+<div class="ctas"><a class="btn" href="#download">Get HopFerry <span>↓</span></a>
+<a href="#journey">How it works ↘</a></div>
+<p class="systems">Android 12+ &nbsp; / &nbsp; Windows 11 &nbsp; · &nbsp; No account needed</p>
+</div>
+<div class="model">
+<canvas tabindex="0" aria-label="Illustrative 3D message journey. Drag or press left and right arrows to rotate."></canvas>
+<div class="hud"><span><i></i><span id="readout">Phone → car</span></span><button id="pause">Ⅱ Pause</button><button id="reset" aria-label="Restart journey and centre the view">↺</button></div>
+<span class="hint">↔ &nbsp; Drag to rotate &nbsp; · &nbsp; Example route</span>
+</div>
+</section></div>
+<main>
+<section class="why">
+<div><div class="eyebrow">Everyone helps</div><h2>One small hop<br>at a time.</h2></div>
+<p>Two friends don’t have to be online together. Each device keeps an encrypted copy, ready to pass along when another phone or computer comes close. A passenger on the way home could carry your message across town.</p>
+</section>
 <div class="scene">
 <img src="fjord.webp" width="1774" height="887" fetchpriority="high" alt="A little ferry crosses a mountain inlet as a car travels between villages at sunset.">
 <div class="bubble from">Made it to the lake! <small>18:42</small></div>
 <div class="bubble to">Save me a seat <small>18:49 ✓✓</small></div>
 </div>
-</section>
 <section id="journey">
 <div class="eyebrow">How it works</div>
 <h2>Follow a message.</h2>
-<p>Imagine you’re at the lake. Your friend’s back in town. There’s no mobile service between you.</p>
+<p>Tap a stop to see where your message goes when the only connection between you and town is a passing car.</p>
 <div class="route">
 <div class="stations">
 <button aria-pressed="true" data-i="0"><svg viewBox="0 0 48 48"><rect x="13" y="4" width="22" height="40" rx="5"/><path d="M21 38h6M17 18l7 5 7-5"/></svg>You</button>
@@ -45,6 +60,19 @@
 </div>
 <p class="note">An example journey. Each handoff needs enough time in range. Some messages may never arrive.</p>
 </section>
+<section id="privacy">
+<div class="layers" aria-hidden="true"><b>•••• &nbsp; •••••</b><b>••• &nbsp; ••••••</b><b>Made it to the lake!</b><span>✓</span></div>
+<div><div class="eyebrow">End-to-end encryption</div><h2>A public ride.<br>A private chat.</h2>
+<p>Only your devices hold the keys to your conversation. A helper forwards an encrypted packet, without seeing the words inside.</p>
+<p>Pair using a one-time invitation. Compare the IDs on both devices before confirming. A helper may still observe timing and packet size.</p>
+<a href="https://github.com/hopferry/hopferry/blob/main/PROTOCOL.md">Read the protocol notes ↗</a></div>
+</section>
+<section class="explain"><div class="eyebrow">Behind the scenes</div><h2>What makes a hop?</h2>
+<div class="columns">
+<article><span>01 &nbsp; / &nbsp; Bluetooth</span><h3>A brief hello</h3><p>Compatible devices look for each other nearby. When they meet, they try to exchange a small batch of messages. A fast pass can be too short.</p></article>
+<article><span>02 &nbsp; / &nbsp; Local Wi-Fi</span><h3>A shared room</h3><p>A phone and PC can exchange messages on the same local network even when the router has no internet. Some guest networks block this.</p></article>
+<article><span>03 &nbsp; / &nbsp; Delivery</span><h3>The way back</h3><p>Your friend’s device sends an encrypted receipt. It can travel through different helpers. “Delivered” appears when the receipt gets back to you.</p></article>
+</div></section>
 <section id="download">
 <img src="avatar.png" width="80" height="80" alt="">
 <h2>Bring a friend.</h2>
@@ -66,4 +94,9 @@
 </main>
 <footer><a class="brand" href="./"><img src="avatar.png" width="36" height="36" alt="">HopFerry</a><a href="https://github.com/hopferry/hopferry/blob/main/CONTRIBUTING.md">Contribute ↗</a><a href="https://github.com/hopferry/hopferry/security/policy">Security ↗</a></footer>
 <script src="journey.js"></script>
+<script type="module">
+if (navigator.connection?.saveData !== true) {
+  import('./islands.js').catch(() => document.querySelector('.model').classList.remove('live'));
+}
+</script>
 </body></html>
