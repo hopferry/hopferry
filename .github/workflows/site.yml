@@ -1,0 +1,21 @@
+name: Website checks
+on:
+  push:
+    paths: ['docs/**','.github/workflows/site.yml','.github/scripts/website.cjs']
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - run: npm install --no-save --ignore-scripts playwright-core@1.56.1
+      - run: node .github/scripts/website.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Website-previews
+          path: screenshots
