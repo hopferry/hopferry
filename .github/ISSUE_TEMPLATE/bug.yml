@@ -1,0 +1,25 @@
+name: Bug or delivery problem
+description: Tell us what happened using test data.
+body:
+  - type: markdown
+    attributes:
+      value: "Leave out codes, messages, locations and personal identifiers. [Report security problems privately](https://github.com/hopferry/hopferry/security/advisories/new)."
+  - type: input
+    id: devices
+    attributes:
+      label: App version, devices and operating systems
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: For delivery problems, include the order of encounters, Bluetooth or Wi-Fi and approximate time in range.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect and what happened?
+    validations:
+      required: true

@@ -1,64 +1,68 @@
-<img src="docs/avatar.png" width="94" alt="HopFerry logo">
+<div align="center">
+  <img src="https://hopferry.github.io/hopferry/avatar.png" width="88" alt="White ferry with an orange flag">
+  <h1>HopFerry</h1>
+  <p><strong>Out of signal. Still in touch.</strong></p>
+  <p>Offline, end-to-end encrypted text messaging for Android and Windows.</p>
+  <p>
+    <a href="https://hopferry.github.io/hopferry/">Website</a> &nbsp; · &nbsp;
+    <a href="https://github.com/hopferry/hopferry/releases">Downloads</a> &nbsp; · &nbsp;
+    <a href="https://hopferry.github.io/hopferry/#journey">Try the interactive journey</a> &nbsp; · &nbsp;
+    <a href="CONTRIBUTING.md">Contribute</a>
+  </p>
+  <a href="https://github.com/hopferry/hopferry/actions/workflows/check.yml"><img alt="Android and Windows build status" src="https://github.com/hopferry/hopferry/actions/workflows/check.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-3146e7"></a>
+  <p></p>
+  <img src="https://hopferry.github.io/hopferry/fjord.webp" width="100%" alt="A ferry crosses the inlet between two villages at sunset">
+</div>
 
-# HopFerry
+## One message, many small journeys
 
-**Private messages that travel without internet.** HopFerry is an experimental messenger for Android and Windows. Each participant automatically carries encrypted messages for others. Two friends can exchange texts even if they never share a network at the same time.
+Imagine you’re at the lake and your friend is back in town. Your phone has no internet. A passenger’s phone picks up your encrypted message, carries it down the road and passes it to a nearby computer. Later, your friend walks past and receives it.
 
-[Website](https://hopferry.github.io/hopferry/) · [Downloads](https://github.com/hopferry/hopferry/releases) · [Welcome screen](preview.png)
+Every connected HopFerry device helps automatically over **Bluetooth or local Wi-Fi**. There’s no central server, phone number or account to set up. The people carrying the message don’t need to be your contacts.
 
-Use test messages only. Delivery depends on encounters, and the protocol has not had an independent security review.
+> [!IMPORTANT]
+> **Early preview for testing.** Use non-sensitive messages. The protocol has not had an independent security review. Delivery depends on real encounters and can fail. Never rely on HopFerry for emergencies.
 
+## Get aboard
 
-## Try it
+| Device | [Get the preview](https://github.com/hopferry/hopferry/releases) | Open it |
+| --- | --- | --- |
+| Android 12+ · ARM64 | `HopFerry-Android-arm64.apk` | Open the APK on your phone. |
+| Windows 11 · x64 | `HopFerry-Windows-x64.zip` | Extract the entire folder, then open `hopferry.exe`. |
 
-1. Start the app on two test devices. Enter a name and tap **Join & help carry messages**. Every connected installation automatically carries messages, including devices passing on the road. Allow nearby device permissions. Keep the app open for testing.
-2. On one device, choose **Add a friend** and create an invitation. Scan it on Android or enter the code on either platform. Treat the code as private. The invitation expires after one hour. Leave both apps open until the handshake finishes. Compare your friend's ID with their Settings screen and confirm on both devices.
-3. Send a short text. Delivered means the sender received an encrypted acknowledgement. The sender cannot tell when an offline recipient first saw the message.
-4. To test carrying, move the two friends beyond Bluetooth range and onto separate networks. Take a third device running HopFerry to one friend and then the other. Bring it back for the receipt. For a longer chain, use a second phone and a stationary computer as intermediaries. No travel setting, GPS tracking or car pairing is involved.
+Check each download against the SHA-256 file on its release page. The Windows app is unsigned and Windows may display a SmartScreen warning.
 
-Use a private test network. Local UDP broadcasts use port 42751. Firewalls, client isolation, network permissions or radio settings can prevent discovery. The Nearby count is an estimate from recent radio contacts and may count both interfaces of a device.
+<img align="right" src="https://raw.githubusercontent.com/hopferry/hopferry/main/preview.png" width="192" alt="Welcome screen showing a little ferry on the water">
 
-## Build and test
+### Meet your first friend
 
-Use Flutter 3.50.3, Rust stable and the platform dependencies reported by flutter doctor. Run commands from the repository root. The GitHub Actions workflow in .github/workflows/check.yml also defines preview builds. Main-branch Android packages use a dedicated signing key from Actions secrets. Windows builds are unsigned.
+1. **Join on two devices.** Choose a name, allow nearby device access and keep the app open. Everyone helps carry private messages.
+2. **Invite someone.** Choose **Add a friend**. One person creates a single-use invitation and shares it privately. The other scans it on Android or enters the code. Invitations expire in one hour.
+3. **Check both IDs.** Compare the ID shown for your friend with the one in their Settings. Both people confirm before sending.
+4. **Say hello.** A delivery confirmation has to travel back to you. No receipt yet? Your message might already have arrived.
 
-Linux development checks use the Rust shared library in the Flutter test process.
+### Try the three-device test
 
-```sh
-(cd core && cargo test --locked && cargo build --locked)
-cd app
-flutter pub get
-flutter analyze
-LD_LIBRARY_PATH="$PWD/../core/target/debug" flutter test
-```
+Move the two friends onto different networks and out of Bluetooth range. Bring a third device running HopFerry near the sender, then near the recipient. Take it back again to carry the receipt. The helper should never see a chat appear.
 
-Windows x64 requires the MSVC Rust toolchain and Visual Studio Desktop development with C++. CMake installs the DLL in the application directory. Keep the whole Release folder together.
+<br clear="right">
 
-```powershell
-cd core
-cargo build --locked --release
-cd ../app
-flutter build windows
-```
+## Under the hood
 
-Android ARM64 requires JDK 17, Android SDK and NDK. Set ANDROID_NDK_HOME to the installed NDK directory. The following builds a debug APK for testing only.
+| Component | Role |
+| --- | --- |
+| [Flutter app](app/lib) | Chats, invitations, local Wi-Fi discovery and short Bluetooth exchanges |
+| [Rust core](core/src/lib.rs) | Device identities, pairing, encrypted storage, forwarding and delivery confirmations |
+| [Protocol notes](PROTOCOL.md) | Queue limits, expiry, privacy trade-offs and device tests |
+| [GitHub Actions](.github/workflows/check.yml) | Automated checks and Android and Windows builds |
 
-```sh
-rustup target add aarch64-linux-android
-cargo install cargo-ndk --locked
-cd core
-cargo ndk -t arm64-v8a -p 31 -o ../app/android/app/src/main/jniLibs build --release --locked
-cd ../app
-flutter build apk --debug --target-platform android-arm64
-```
+## Help improve HopFerry
 
-## What the prototype does
+Real-world reports are especially useful. Tell us which two devices met, how long they stayed nearby and whether a receipt came back. Please leave out personal messages, codes and locations.
 
-- A device's ID fingerprints its static X25519 public key. Invitations wrap a Noise XXpsk3 exchange with a random 256-bit secret. Each endpoint supplies a random directional key inside the handshake. Both confirmations are required to send text. A pending handshake lives in memory. Restarting midway can require a new invitation.
-- XChaCha20-Poly1305 protects text, receipts and the on-disk snapshot. Flutter secure storage holds the local vault key. There is no account recovery. Text is limited to 600 UTF-8 bytes. The relay accepts up to 512 queued items including local items before declining new third-party packets. Message envelopes expire after seven days. Chat history remains local.
-- BLE scans automatically and advertises where supported. A fresh encounter exchanges up to eight packets per batch, starting with recent arrivals then rotating through older packets. Incomplete frames are discarded and the original stays queued. Local Wi-Fi uses periodic broadcasts and a rate-limited burst on discovery. Neither transport requires a server. Android attempts a connected-device foreground service while the task exists. Windows requires the app to stay running.
-- This version uses bounded flooding. There is no network-wide copy budget, inventory sync or guaranteed delivery. Unknown devices can fill relay queues. Packet sizes, expiry times, radio identifiers and repeated traffic are observable. No security audit or key ratchet has been completed. Use test messages only.
+[Contributor guide](CONTRIBUTING.md) · [Report a bug](https://github.com/hopferry/hopferry/issues/new/choose) · [Report a security issue privately](https://github.com/hopferry/hopferry/security/advisories/new)
 
-## Hardware checks still needed
+## License
 
-Verify Android to Android, Android to Windows and Windows to Windows on a LAN without internet and then Bluetooth alone. Check discovery when only one adapter can advertise, permission denial, app restart, screen lock, battery use and transfer time. With a passenger operating a test device, measure successful transfers at different distances and speeds. Short encounters may end before discovery or transfer finishes. Never interact with the app while driving.
+HopFerry’s original code is available under the [Apache License 2.0](LICENSE). Plus Jakarta Sans is distributed under its [SIL Open Font License](app/fonts/OFL.txt). See [third-party notices](THIRD_PARTY.md).
