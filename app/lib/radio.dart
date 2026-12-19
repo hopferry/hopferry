@@ -68,8 +68,13 @@ class Radio {
   final _out = <String, Burst>{};
   final _in = <String, Assembly>{};
   bool scanning = false, advertising = false, starting = false;
+
+  /// Scans less often while HopFerry is out of sight, to save battery.
+  bool saving = false;
+  bool _watching = false, _served = false;
+  DateTime _tuned = DateTime.fromMillisecondsSinceEpoch(0);
   static const limit = Duration(seconds: 4);
-  Future<void> start() async {
+  Future<void> start({bool ask = false}) async {
     if (starting || scanning) {
       return;
     }
@@ -77,17 +82,27 @@ class Radio {
     try {
       UniversalBle.queueType = QueueType.perDevice;
       UniversalBle.timeout = limit;
-      await UniversalBle.requestPermissions();
+      if (ask) {
+        await UniversalBle.requestPermissions();
+      } else if (!await UniversalBle.hasPermissions()) {
+        return;
+      }
       UniversalBle.onScanResult = (peer) {
         _visit(peer.deviceId);
       };
-      await UniversalBle.startScan(
-          scanFilter: ScanFilter(withServices: [service]),
-          platformConfig: PlatformConfig(
-              android: AndroidOptions(
-                  scanMode: AndroidScanMode.lowLatency,
-                  requestLocationPermission: false)));
+      if (!_watching) {
+        _watching = true;
+        UniversalBle.onAvailabilityChange = _available;
+      }
+      await _scan();
       scanning = true;
+      if (_served) {
+        try {
+          // Switching Bluetooth off and on can leave the old copy registered.
+          await UniversalBlePeripheral.clearServices();
+        } catch (_) {}
+      }
+      _served = true;
       UniversalBlePeripheral.setReadRequestHandlers(
           (id, characteristic, offset, value) {
         if (offset == 0) {
@@ -127,6 +142,49 @@ class Radio {
       advertising = true;
     } catch (_) {
       // A scanner can still exchange in both directions with advertising peers.
+    } finally {
+      starting = false;
+    }
+  }
+
+  Future<void> _scan() => UniversalBle.startScan(
+      scanFilter: ScanFilter(withServices: [service]),
+      platformConfig: PlatformConfig(
+          android: AndroidOptions(
+              scanMode: saving
+                  ? AndroidScanMode.balanced
+                  : AndroidScanMode.lowLatency,
+              requestLocationPermission: false)));
+
+  void _available(AvailabilityState state) {
+    if (state == AvailabilityState.poweredOn) {
+      start();
+    } else if (state == AvailabilityState.poweredOff) {
+      scanning = advertising = false;
+    }
+  }
+
+  // Android limits how often a scan may restart, so changes are spaced out.
+  Future<void> tune(bool save) async {
+    if (save == saving || starting) {
+      return;
+    }
+    if (!scanning) {
+      saving = save;
+      return;
+    }
+    final now = DateTime.now();
+    if (now.difference(_tuned).abs().inSeconds < 15) {
+      return;
+    }
+    _tuned = now;
+    saving = save;
+    starting = true;
+    try {
+      await UniversalBle.stopScan();
+      await _scan();
+    } catch (_) {
+      scanning = false;
     } finally {
       starting = false;
     }

@@ -6,12 +6,20 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
         android:label="HopFerry" android:allowBackup="false"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
-        <service android:name=".RelayService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="connectedDevice" />
+        <service android:name=".RelayService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="connectedDevice" />
+        <receiver android:name=".BootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -49,6 +49,10 @@ cd app
 flutter build apk --debug --target-platform android-arm64
 ```
 
+## Announcing a release
+
+The app version lives in `app/pubspec.yaml` and `app/lib/settings.dart`. Raise both. Once the new downloads are public and linked from the website, set the same number in `docs/version.json`. Existing installations then show their update notice, so change it last.
+
 ## Documentation
 
 The project website lives in `docs/`. It uses static HTML, CSS, JavaScript and local assets. Check narrow screens, keyboard navigation and reduced motion. Keep descriptions of delivery, privacy and hardware limitations in sync with [the protocol notes](PROTOCOL.md).

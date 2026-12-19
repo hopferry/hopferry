@@ -1,0 +1,48 @@
+name: Android background check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          cache: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build a test app for the emulator
+        run: |
+          set -eu
+          install -Dm644 .github/android-mirror.gradle "$HOME/.gradle/init.d/android-mirror.gradle"
+          rustup target add x86_64-linux-android
+          ndk=$(find "$ANDROID_HOME/ndk" -name x86_64-linux-android31-clang | sort -V | tail -1)
+          test -x "$ndk"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ndk"
+          (cd core && cargo build --target x86_64-linux-android --locked --release)
+          install -Dm755 core/target/x86_64-linux-android/release/libhopferry.so app/android/app/src/main/jniLibs/x86_64/libhopferry.so
+          cd app
+          flutter build apk --debug --target-platform android-x64 -t test/smoke_main.dart
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: python3 .github/scripts/android.py app/build/app/outputs/flutter-apk/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-background-check
+          path: screenshots

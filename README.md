@@ -77,6 +77,15 @@ HopFerry’s original code is available under the [Apache License 2.0](LICENSE).
 - [x] Automatic forwarding over nearby Bluetooth and local Wi-Fi connections
 - [x] Simulated house → car → house → car handoff and interrupted-transfer tests
 
+### Ready for the next preview
+
+These are on the main branch and not in the 0.1.0 downloads above.
+
+- [x] Optional background helping: a quiet notification on Android, an icon beside the clock on Windows
+- [x] Optional automatic start after a phone restart or Windows sign-in
+- [x] New message notifications that never show the sender or text
+- [x] A notice when a new version is available, with a switch to turn it off
+
 ### Next up · reliability first
 
 - [ ] Measure real handoff times on Android and Windows, including locked screens and short encounters.

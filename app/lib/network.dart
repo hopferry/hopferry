@@ -1,4 +1,3 @@
-import "package:flutter/services.dart" show MethodChannel;
 import 'dart:async';
 import 'radio.dart';
 import 'dart:convert';
@@ -8,8 +7,11 @@ import 'dart:math';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
+
+import 'settings.dart' show device;
 
 typedef Json = Map<String, dynamic>;
 final _lib = DynamicLibrary.open(
@@ -48,6 +50,7 @@ class Ferry extends ChangeNotifier {
   bool dirty = false;
   int received = 0;
   bool burstSent = false;
+  int? _arrived;
   late final radio = Radio(batch, encounter);
   List<Json> batch() => (invoke({'op': 'batch'}) as List).cast<Json>();
   void encounter(String peer, Json? packet) {
@@ -67,12 +70,15 @@ class Ferry extends ChangeNotifier {
         port);
   }
 
-  Future<void> bluetooth() async {
-    await radio.start();
-    if (Platform.isAndroid && radio.scanning) {
-      try {
-        await const MethodChannel("hopferry/relay").invokeMethod<bool>("start");
-      } catch (_) {/* foreground use remains available */}
+  bool get onScreen => switch (WidgetsBinding.instance.lifecycleState) {
+        AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+        _ => false,
+      };
+
+  Future<void> bluetooth(bool ask) async {
+    await radio.start(ask: ask);
+    if (Platform.isAndroid) {
+      await device('start');
     }
     notifyListeners();
   }
@@ -96,8 +102,28 @@ class Ferry extends ChangeNotifier {
     }
     view = invoke({'op': 'init', 'arg': key, 'saved': saved});
     persist();
+    announce();
     if (view['name'] != '') {
-      await connect();
+      radio.saving = Platform.isAndroid && !onScreen;
+      await connect(ask: onScreen);
+    }
+  }
+
+  // The first count is the saved history. The system stays quiet when the
+  // window is already in front.
+  void announce() {
+    final count =
+        (view['messages'] as List).where((m) => m['mine'] != true).length;
+    if (_arrived != null && count > _arrived!) {
+      device('notify');
+    }
+    _arrived = count;
+  }
+
+  // Keeps the last second of arrivals when HopFerry is about to stop.
+  void finish() {
+    if (dirty) {
+      persist();
     }
   }
 
@@ -122,8 +148,8 @@ class Ferry extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> connect() async {
-    unawaited(bluetooth());
+  Future<void> connect({bool ask = true}) async {
+    unawaited(bluetooth(ask));
     if (socket != null) {
       return;
     }
@@ -178,7 +204,14 @@ class Ferry extends ChangeNotifier {
         persist();
       }
       view = invoke({'op': 'view'});
+      announce();
       notifyListeners();
+      if (Platform.isAndroid) {
+        radio.tune(!onScreen);
+      }
+      if (timer.tick % 30 == 0 && (socket == null || !radio.scanning)) {
+        connect(ask: false);
+      }
       final s = socket;
       if (s == null) {
         return;

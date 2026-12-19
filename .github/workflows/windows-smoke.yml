@@ -45,5 +45,43 @@ jobs:
             }
             throw 'No responsive HopFerry window'
           } finally {
-            if (!$app.HasExited) { $app.CloseMainWindow() | Out-Null }
+            if (!$app.HasExited) {
+              $app.CloseMainWindow() | Out-Null
+              if (!$app.WaitForExit(10000)) { throw 'Closing should quit until background helping is chosen' }
+            }
+          }
+      - name: Confirm a quiet start, one shared copy and closing to the tray
+        run: |
+          $exe = (Resolve-Path preview/hopferry.exe).Path
+          function Title($p) { $p.Refresh(); $p.MainWindowTitle }
+          function Until($what, $test) {
+            for ($i = 0; $i -lt 30; $i++) { if (& $test) { Write-Host "OK: $what"; return }; Start-Sleep -Seconds 1 }
+            throw "Failed: $what"
+          }
+          $data = Get-ChildItem $env:APPDATA -Recurse -Filter ferry.v1 | Select-Object -First 1
+          if (!$data) { throw 'No saved data folder' }
+          $choices = @{ asked = $true; background = $true; autostart = $true; updates = $true } | ConvertTo-Json
+          [IO.File]::WriteAllText((Join-Path $data.DirectoryName 'settings.json'), $choices)
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          # Started from elsewhere, as Windows does at sign-in.
+          $app = Start-Process $exe '--background' -WorkingDirectory $env:SystemRoot -PassThru
+          try {
+            Until 'sign-in entry points at this copy' { (Get-ItemProperty $run).HopFerry -eq "`"$exe`" --background" }
+            Start-Sleep -Seconds 5
+            $app.Refresh()
+            if ($app.HasExited) { throw 'Quiet start exited' }
+            if (Title $app) { throw 'Quiet start showed a window' }
+            $second = Start-Process $exe -PassThru
+            Until 'second copy steps aside' { $second.HasExited }
+            Until 'first copy comes forward' { (Title $app) -eq 'HopFerry' -and $app.Responding }
+            $app.CloseMainWindow() | Out-Null
+            Until 'closing hides the window' { !(Title $app) }
+            Start-Sleep -Seconds 2
+            $app.Refresh()
+            if ($app.HasExited) { throw 'Closing stopped background helping' }
+            $saved = Get-Content (Join-Path $data.DirectoryName 'settings.json') | ConvertFrom-Json
+            if (!$saved.explained) { throw 'The first close was not explained' }
+            if ($saved.latest) { Write-Host "Published version seen: $($saved.latest)" } else { throw 'The update check got no answer' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }

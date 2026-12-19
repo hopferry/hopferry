@@ -7,32 +7,63 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'harbour.dart';
 import 'network.dart';
+import 'settings.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final settings = await Settings.open();
   final ferry = Ferry();
+  deviceChannel.setMethodCallHandler((call) async {
+    if (call.method == 'hidden') {
+      settings.hidden();
+    } else if (call.method == 'quit') {
+      try {
+        ferry.finish();
+      } finally {
+        device('exit');
+      }
+    }
+  });
+  await settings.apply();
+  await board(ferry, settings);
+  settings.watch();
+}
+
+// The engine can outlive the screen, so a failed start needs its own retry.
+Future<void> board(Ferry ferry, Settings settings) async {
   try {
     await ferry.start();
   } catch (_) {
     runApp(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
           body: Center(
-            child: Text('Could not open your private chats. Restart HopFerry.'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Could not open your private chats.'),
+                gap,
+                FilledButton(
+                  onPressed: () => board(ferry, settings),
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
     return;
   }
-  runApp(HopFerry(ferry));
+  runApp(HopFerry(ferry, settings));
 }
 
 const ocean = Color(0xff4156e8);
 
 class HopFerry extends StatelessWidget {
   final Ferry ferry;
-  const HopFerry(this.ferry, {super.key});
+  final Settings settings;
+  const HopFerry(this.ferry, this.settings, {super.key});
   ThemeData theme(Brightness b) {
     final colors = ColorScheme.fromSeed(seedColor: ocean, brightness: b);
     return ThemeData(
@@ -70,7 +101,7 @@ class HopFerry extends StatelessWidget {
         title: 'HopFerry',
         theme: theme(Brightness.light),
         darkTheme: theme(Brightness.dark),
-        home: Home(ferry),
+        home: Home(ferry, settings),
       );
 }
 
@@ -91,13 +122,15 @@ const icons = [
 
 class Home extends StatefulWidget {
   final Ferry ferry;
-  const Home(this.ferry, {super.key});
+  final Settings settings;
+  const Home(this.ferry, this.settings, {super.key});
   @override
   State<Home> createState() => _HomeState();
 }
 
 class _HomeState extends State<Home> {
   Ferry get net => widget.ferry;
+  Settings get settings => widget.settings;
   Json get data => net.view;
   List get friends => data['friends'];
   final input = TextEditingController(),
@@ -105,6 +138,7 @@ class _HomeState extends State<Home> {
       code = TextEditingController();
   int tab = 0;
   bool adding = false;
+  bool startToo = false;
   String? selected;
   int before = 0;
   @override
@@ -176,7 +210,7 @@ class _HomeState extends State<Home> {
         title('Hello, neighbour.'),
         gap,
         const Text(
-          'Chat without internet. Everyone helps by carrying private messages for others while HopFerry is open. Only the people chatting can read them.',
+          'Chat without internet. Everyone helps by carrying private messages for others. Only the people chatting can read them.',
           style: TextStyle(fontSize: 16, height: 1.45),
         ),
         gap,
@@ -198,7 +232,7 @@ class _HomeState extends State<Home> {
         }),
         gap,
         const Text(
-          'Keep HopFerry open. Allow Bluetooth to meet nearby devices, even without Wi-Fi.',
+          'Allow Bluetooth to meet nearby devices, even without Wi-Fi. You choose whether HopFerry keeps helping after you close it.',
           textAlign: TextAlign.center,
         ),
       ]);
@@ -239,6 +273,78 @@ class _HomeState extends State<Home> {
         ),
         trailing: const Icon(Icons.chevron_right),
       );
+  Widget card(List<Widget> items) => Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.primaryContainer.withAlpha(150),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: items,
+        ),
+      );
+  Widget choices(String quiet, VoidCallback no, String loud, VoidCallback yes) =>
+      Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          TextButton(onPressed: no, child: Text(quiet)),
+          FilledButton(onPressed: yes, child: Text(loud)),
+        ],
+      );
+  Widget toggle(String name, String about, bool value,
+          ValueChanged<bool>? change) =>
+      Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(name),
+          subtitle: Text(about),
+          value: value,
+          onChanged: change,
+        ),
+      );
+  String get startAbout => Platform.isAndroid
+      ? 'Quietly, after your phone restarts'
+      : 'Quietly, when you sign in to this PC';
+  Future<void> getUpdate() async {
+    if (!await device('open') && mounted) {
+      toast('Visit hopferry.github.io/hopferry to download it');
+    }
+  }
+
+  Widget updateCard() => card([
+        const Text('A new HopFerry is ready', style: strong),
+        const SizedBox(height: 6),
+        Text('You have $version. Version ${settings.latest} is available.'),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerRight,
+          child: choices('Later', settings.later, 'Get it', getUpdate),
+        ),
+      ]);
+  Widget helpCard() => card([
+        const Text('Keep helping when HopFerry is closed?', style: strong),
+        const SizedBox(height: 6),
+        Text(Platform.isAndroid
+            ? 'You can receive messages and carry them for others. Android shows a quiet notification with a Stop button. This uses some battery.'
+            : 'You can receive messages and carry them for others. HopFerry stays beside the clock, where you can quit at any time.'),
+        toggle('Start automatically', startAbout, startToo,
+            (on) => setState(() => startToo = on)),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerRight,
+          child: choices(
+            'Not now',
+            () => settings.help(background: false),
+            'Keep helping',
+            () => settings.help(background: true, autostart: startToo),
+          ),
+        ),
+      ]);
   Widget directory() => ListView(
         padding: const EdgeInsets.all(22),
         children: [
@@ -253,6 +359,10 @@ class _HomeState extends State<Home> {
             ],
           ),
           gap,
+          if (settings.showUpdate)
+            updateCard()
+          else if (!settings.asked)
+            helpCard(),
           status(),
           gap,
           if (friends.isEmpty) ...[
@@ -532,7 +642,7 @@ class _HomeState extends State<Home> {
           const Text('Every phone and computer helps', style: strong),
           gap,
           const Text(
-            'When two devices meet, they pass messages along automatically. A passing car can take a message down the road, then hand it to another phone or computer. Both need HopFerry open and enough time to connect.',
+            'When two devices meet, they pass messages along automatically. A passing car can take a message down the road, then hand it to another phone or computer. Both need HopFerry running and enough time to connect.',
           ),
           gap,
           Text(net.radio.advertising
@@ -557,14 +667,52 @@ class _HomeState extends State<Home> {
           const Text('Helping others', style: strong),
           gap,
           const Text(
-            'Always on while connected. Messages travel over Bluetooth or local Wi-Fi and expire after seven days. Keep the app open to help.',
+            'Always on while HopFerry is running. Messages travel over Bluetooth or local Wi-Fi and expire after seven days.',
           ),
+          toggle(
+            'Keep helping when closed',
+            Platform.isAndroid
+                ? 'Shows a quiet notification and uses some battery'
+                : 'Stays beside the clock until you quit',
+            settings.background,
+            (on) => settings.help(background: on),
+          ),
+          toggle(
+            'Start automatically',
+            startAbout,
+            settings.autostart,
+            settings.background
+                ? (on) => settings.help(background: true, autostart: on)
+                : null,
+          ),
+          if (settings.background && !settings.ready)
+            Text(
+              Platform.isAndroid
+                  ? 'Allow Nearby devices for HopFerry in Android Settings to keep helping.'
+                  : 'Windows has turned this off. Switch HopFerry on in Task Manager, under Startup apps.',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           gap,
-          const Text('HopFerry • Early preview'),
+          const Divider(),
+          gap,
+          const Text('Updates', style: strong),
+          toggle(
+            'Tell me about new versions',
+            'Checks our website about once a day when there is internet. Your name, ID and messages are never sent.',
+            settings.updates,
+            settings.allowUpdates,
+          ),
+          if (settings.updateReady) ...[
+            gap,
+            button('Get HopFerry ${settings.latest}', Icons.download_rounded,
+                getUpdate),
+          ],
+          gap,
+          const Text('HopFerry $version • Early preview'),
         ]);
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: net,
+        listenable: Listenable.merge([net, settings]),
         builder: (context, _) {
           final wide = MediaQuery.sizeOf(context).width >= 850;
           final onboard = data['name'] == '';

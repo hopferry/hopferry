@@ -27,8 +27,13 @@ jobs:
       - run: |
           flutter pub get
           flutter analyze
-          LD_LIBRARY_PATH="$PWD/../core/target/debug" flutter test
+          HF_PREVIEW="$PWD/previews" LD_LIBRARY_PATH="$PWD/../core/target/debug" flutter test
         working-directory: app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: App-previews
+          path: app/previews
   android:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest

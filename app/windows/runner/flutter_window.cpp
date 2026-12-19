@@ -1,11 +1,80 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+#include <shellapi.h>
+
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "resource.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+namespace {
+
+constexpr UINT kIconMessage = WM_APP + 1;
+constexpr UINT kExitMessage = WM_APP + 2;
+constexpr UINT_PTR kExitTimer = 4275;
+constexpr UINT kMenuOpen = 1;
+constexpr UINT kMenuQuit = 2;
+constexpr wchar_t kName[] = L"HopFerry";
+constexpr wchar_t kRunKey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kApprovedKey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\"
+    L"StartupApproved\\Run";
+
+// Explorer announces a new taskbar with this, such as after a crash.
+UINT TaskbarCreated() {
+  static const UINT message = ::RegisterWindowMessageW(L"TaskbarCreated");
+  return message;
+}
+
+bool Flag(const flutter::EncodableValue* arguments, const char* name) {
+  const auto* map = std::get_if<flutter::EncodableMap>(arguments);
+  if (map == nullptr) {
+    return false;
+  }
+  const auto found = map->find(flutter::EncodableValue(name));
+  if (found == map->end()) {
+    return false;
+  }
+  const auto* value = std::get_if<bool>(&found->second);
+  return value != nullptr && *value;
+}
+
+// Writing the entry on every launch also corrects the path of a moved folder.
+bool SetAutostart(bool enabled) {
+  if (!enabled) {
+    ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kName);
+    return true;
+  }
+  std::wstring path(32768, L'\0');
+  const DWORD length = ::GetModuleFileNameW(nullptr, path.data(),
+                                            static_cast<DWORD>(path.size()));
+  if (length == 0 || length >= path.size()) {
+    return false;
+  }
+  path.resize(length);
+  const std::wstring command = L"\"" + path + L"\" --background";
+  if (::RegSetKeyValueW(
+          HKEY_CURRENT_USER, kRunKey, kName, REG_SZ, command.c_str(),
+          static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) !=
+      ERROR_SUCCESS) {
+    return false;
+  }
+  // Task Manager records its own switch here. An odd first byte means off.
+  BYTE approved[32] = {};
+  DWORD size = sizeof(approved);
+  const LSTATUS status =
+      ::RegGetValueW(HKEY_CURRENT_USER, kApprovedKey, kName, RRF_RT_REG_BINARY,
+                     nullptr, approved, &size);
+  return status != ERROR_SUCCESS || (approved[0] & 1) == 0;
+}
+
+}  // namespace
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool hidden)
+    : hidden_(hidden), project_(project) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -25,10 +94,18 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "hopferry/device",
+      &flutter::StandardMethodCodec::GetInstance());
+  channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    HandleCall(call, std::move(result));
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (!hidden_) {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -40,6 +117,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -51,6 +129,53 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Handled before Flutter, which would treat closing the window as an exit.
+  if (message == WM_CLOSE && background_) {
+    hidden_ = true;
+    AddIcon();
+    ::ShowWindow(hwnd, SW_HIDE);
+    if (channel_) {
+      channel_->InvokeMethod("hidden", nullptr);
+    }
+    return 0;
+  }
+  if (message == OpenMessage()) {
+    Reveal();
+    return 0;
+  }
+  if (message == TaskbarCreated()) {
+    icon_ = false;
+    if (background_) {
+      AddIcon();
+    }
+    return 0;
+  }
+  switch (message) {
+    case kIconMessage:
+      switch (LOWORD(lparam)) {
+        case WM_LBUTTONUP:
+        case NIN_BALLOONUSERCLICK:
+          Reveal();
+          break;
+        case WM_RBUTTONUP:
+          ShowMenu();
+          break;
+      }
+      return 0;
+    case WM_TIMER:
+      if (wparam != kExitTimer) {
+        break;
+      }
+      [[fallthrough]];
+    case kExitMessage:
+      ::KillTimer(hwnd, kExitTimer);
+      ::DestroyWindow(hwnd);
+      return 0;
+    case WM_DESTROY:
+      RemoveIcon();
+      break;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
@@ -68,4 +193,147 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+}
+
+UINT FlutterWindow::OpenMessage() {
+  static const UINT message = ::RegisterWindowMessageW(L"HopFerry.Open");
+  return message;
+}
+
+void FlutterWindow::HandleCall(
+    const flutter::MethodCall<flutter::EncodableValue>& call,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const std::string& method = call.method_name();
+  bool done = true;
+  if (method == "mode") {
+    done = SetMode(Flag(call.arguments(), "background"),
+                   Flag(call.arguments(), "autostart"));
+  } else if (method == "explain") {
+    Balloon(L"HopFerry is still helping",
+            L"It carries messages from here. Right-click the icon to quit.");
+  } else if (method == "notify") {
+    if (::GetForegroundWindow() != GetHandle()) {
+      if (icon_) {
+        Balloon(kName, L"New message from a friend");
+      } else {
+        FLASHWINFO flash{sizeof(flash), GetHandle(),
+                         FLASHW_TRAY | FLASHW_TIMERNOFG, 0, 0};
+        ::FlashWindowEx(&flash);
+      }
+    }
+  } else if (method == "open") {
+    done = reinterpret_cast<INT_PTR>(::ShellExecuteW(
+               nullptr, L"open",
+               L"https://hopferry.github.io/hopferry/#download", nullptr,
+               nullptr, SW_SHOWNORMAL)) > 32;
+  } else if (method == "exit") {
+    ::PostMessageW(GetHandle(), kExitMessage, 0, 0);
+  } else {
+    result->NotImplemented();
+    return;
+  }
+  result->Success(flutter::EncodableValue(done));
+}
+
+bool FlutterWindow::SetMode(bool background, bool autostart) {
+  background_ = background;
+  if (background) {
+    AddIcon();
+  } else {
+    RemoveIcon();
+    // Never leave a hidden window without a way back to it.
+    if (hidden_) {
+      Reveal();
+    }
+  }
+  return SetAutostart(background && autostart);
+}
+
+void FlutterWindow::Reveal() {
+  hidden_ = false;
+  HWND window = GetHandle();
+  ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  ::SetForegroundWindow(window);
+  if (flutter_controller_) {
+    flutter_controller_->ForceRedraw();
+  }
+}
+
+// Dart saves first and answers with "exit". The timer covers no answer.
+void FlutterWindow::Quit() {
+  ::SetTimer(GetHandle(), kExitTimer, 1500, nullptr);
+  if (channel_) {
+    channel_->InvokeMethod("quit", nullptr);
+  }
+}
+
+void FlutterWindow::ShowMenu() {
+  HWND window = GetHandle();
+  HMENU menu = ::CreatePopupMenu();
+  if (menu == nullptr) {
+    return;
+  }
+  ::AppendMenuW(menu, MF_STRING, kMenuOpen, L"Open HopFerry");
+  ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenuW(menu, MF_STRING, kMenuQuit, L"Quit");
+  ::SetMenuDefaultItem(menu, kMenuOpen, FALSE);
+  POINT at{};
+  ::GetCursorPos(&at);
+  // Without these two steps the menu stays open after clicking elsewhere.
+  ::SetForegroundWindow(window);
+  const int choice =
+      ::TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                       at.x, at.y, 0, window, nullptr);
+  ::PostMessageW(window, WM_NULL, 0, 0);
+  ::DestroyMenu(menu);
+  if (choice == static_cast<int>(kMenuOpen)) {
+    Reveal();
+  } else if (choice == static_cast<int>(kMenuQuit)) {
+    Quit();
+  }
+}
+
+void FlutterWindow::AddIcon() {
+  if (icon_) {
+    return;
+  }
+  NOTIFYICONDATAW data{};
+  data.cbSize = sizeof(data);
+  data.hWnd = GetHandle();
+  data.uID = 1;
+  data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+  data.uCallbackMessage = kIconMessage;
+  data.hIcon =
+      ::LoadIconW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
+  ::wcscpy_s(data.szTip, L"HopFerry is helping nearby");
+  icon_ = ::Shell_NotifyIconW(NIM_ADD, &data) != FALSE;
+}
+
+void FlutterWindow::RemoveIcon() {
+  if (!icon_) {
+    return;
+  }
+  NOTIFYICONDATAW data{};
+  data.cbSize = sizeof(data);
+  data.hWnd = GetHandle();
+  data.uID = 1;
+  ::Shell_NotifyIconW(NIM_DELETE, &data);
+  icon_ = false;
+}
+
+void FlutterWindow::Balloon(const wchar_t* title, const wchar_t* text) {
+  if (!icon_) {
+    return;
+  }
+  NOTIFYICONDATAW data{};
+  data.cbSize = sizeof(data);
+  data.hWnd = GetHandle();
+  data.uID = 1;
+  data.uFlags = NIF_INFO;
+  data.dwInfoFlags = NIIF_USER;
+  data.hBalloonIcon =
+      ::LoadIconW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
+  ::wcscpy_s(data.szInfoTitle, title);
+  ::wcscpy_s(data.szInfo, text);
+  ::Shell_NotifyIconW(NIM_MODIFY, &data);
 }

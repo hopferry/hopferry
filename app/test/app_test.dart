@@ -6,15 +6,116 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hopferry/main.dart';
 import 'package:hopferry/network.dart';
+import 'package:hopferry/settings.dart';
 
 class LocalFerry extends Ferry {
   @override
   void persist() {}
   @override
-  Future<void> connect() async {}
+  Future<void> connect({bool ask = true}) async {}
 }
 
 void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  final calls = <MethodCall>[];
+  setUp(() {
+    calls.clear();
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(deviceChannel,
+        (call) async {
+      calls.add(call);
+      return true;
+    });
+  });
+
+  test('The shown version matches the package', () {
+    expect(File('pubspec.yaml').readAsStringSync(),
+        contains('\nversion: $version+'));
+  });
+
+  test('Only a higher plain version counts as new', () {
+    expect(newer('0.2.1', '0.2.0'), isTrue);
+    expect(newer('0.10.0', '0.9.9'), isTrue);
+    expect(newer('0.2.0', '0.2.0'), isFalse);
+    expect(newer('0.1.9', '0.2.0'), isFalse);
+    for (final odd in ['', '1', '1.0.0-beta', 'https://x.y', '1.0.0.0']) {
+      expect(newer(odd, '0.2.0'), isFalse, reason: odd);
+    }
+  });
+
+  test('Updates wait for internet, respect Later and can be switched off',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('hopferry');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/settings.json');
+    String? online;
+    int tries = 0;
+    Settings open() => Settings(
+        file: file,
+        fetch: () async {
+          tries++;
+          return online;
+        })
+      ..load();
+    final s = open();
+    await s.check();
+    expect(s.showUpdate, isFalse);
+    expect(s.checked.millisecondsSinceEpoch, 0);
+    online = '9.0.0';
+    await s.check();
+    expect(s.showUpdate, isTrue);
+    s.later();
+    expect(open().showUpdate, isFalse);
+    expect(open().updateReady, isTrue);
+    online = '9.0.1';
+    await s.check();
+    expect(open().showUpdate, isTrue);
+    s.allowUpdates(false);
+    tries = 0;
+    await s.check();
+    expect(tries, 0);
+    expect(open().updateReady, isFalse);
+  });
+
+  test('Background choices are off until chosen and survive a restart',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('hopferry');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/settings.json');
+    final s = Settings(file: file)..load();
+    expect([s.asked, s.background, s.autostart], [false, false, false]);
+    await s.help(background: true, autostart: true);
+    expect(calls.map((c) => c.method), ['askNotify', 'mode']);
+    expect(calls.last.arguments, {'background': true, 'autostart': true});
+    final again = Settings(file: file)..load();
+    expect([again.asked, again.background, again.autostart], [true, true, true]);
+    await again.help(background: false);
+    expect(calls.last.arguments, {'background': false, 'autostart': false});
+    again.hidden();
+    again.hidden();
+    expect(calls.where((c) => c.method == 'explain').length, 1);
+    file.writeAsStringSync('damaged');
+    expect((Settings(file: file)..load()).background, isFalse);
+  });
+
+  test('Only new messages from friends are announced', () {
+    final net = LocalFerry();
+    void show(List<bool> mine) {
+      net.view = {
+        'messages': [
+          for (final m in mine) {'mine': m}
+        ]
+      };
+      net.announce();
+    }
+
+    show([false, true]);
+    expect(calls, isEmpty);
+    show([false, true, true]);
+    expect(calls, isEmpty);
+    show([false, true, true, false]);
+    expect(calls.single.method, 'notify');
+  });
+
   testWidgets(
       'Join, create a private invitation and navigate on phone and desktop',
       (tester) async {
@@ -27,27 +128,43 @@ void main() {
             .load();
       }
     });
+    final settings = Settings();
     final net = LocalFerry()..view = invoke({'op': 'init', 'arg': 'ab' * 32});
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     final boundary = GlobalKey();
     await tester
-        .pumpWidget(RepaintBoundary(key: boundary, child: HopFerry(net)));
+        .pumpWidget(RepaintBoundary(key: boundary, child: HopFerry(net, settings)));
     await tester.pump(const Duration(milliseconds: 400));
-    if (Platform.environment.containsKey('HF_PREVIEW')) {
+    Future<void> picture(String name) async {
+      final path = Platform.environment['HF_PREVIEW'];
+      if (path == null) {
+        return;
+      }
       final render =
           boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
       await tester.runAsync(() async {
         final image = await render.toImage(pixelRatio: 2);
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        File(Platform.environment['HF_PREVIEW']!)
-            .writeAsBytesSync(bytes!.buffer.asUint8List());
+        File('$path/$name.png')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(bytes!.buffer.asUint8List());
       });
     }
+
+    await picture('welcome');
     await tester.enterText(find.byType(TextField), 'Marin');
     await tester.tap(find.text('Join & help carry messages'));
     await tester.pump();
     expect(net.view['name'], 'Marin');
+    expect(find.text('Keep helping when HopFerry is closed?'), findsOneWidget);
+    await picture('helping');
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    await tester.tap(find.text('Keep helping'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect([settings.background, settings.autostart], [true, true]);
+    expect(find.text('Keep helping when HopFerry is closed?'), findsNothing);
     await tester.tap(find.text('Add a friend'));
     await tester.pump();
     await tester.tap(find.text('Create an invitation'));
@@ -60,6 +177,25 @@ void main() {
     await tester.tap(find.text('Nearby'));
     await tester.pump();
     expect(find.text('Every phone and computer helps'), findsOneWidget);
+    settings.latest = '9.0.0';
+    await tester.tap(find.text('Chats'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await picture('update');
+    await tester.tap(find.text('Get it'));
+    await tester.pump();
+    expect(calls.last.method, 'open');
+    await tester.tap(find.text('Later'));
+    await tester.pump();
+    expect(find.text('A new HopFerry is ready'), findsNothing);
+    tester.view.physicalSize = const Size(390, 1500);
+    await tester.tap(find.text('Settings'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Get HopFerry 9.0.0'), findsOneWidget);
+    await picture('settings');
+    await tester.tap(find.text('Keep helping when closed'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect([settings.background, settings.autostart], [false, false]);
     expect(tester.takeException(), isNull);
   });
 }

@@ -1,64 +1,43 @@
 package org.hopferry.hopferry
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.app.Service
-import android.content.Intent
+import android.content.Context
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
 
+// A window onto the shared engine. Closing it leaves the ferry running only
+// when the person chose to keep helping in the background.
 class MainActivity : FlutterActivity() {
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hopferry/relay")
-            .setMethodCallHandler { call, result ->
-                if (call.method != "start") {
-                    result.notImplemented()
-                } else {
-                    try {
-                        startForegroundService(Intent(this, RelayService::class.java))
-                        result.success(true)
-                    } catch (_: RuntimeException) {
-                        result.success(false)
-                    }
-                }
-            }
+    override fun provideFlutterEngine(context: Context): FlutterEngine = Engine.get(context)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        Engine.screen = this
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Engine.visible = true
+        Notices.clearMessage(this)
+        RelayService.start(this)
+    }
+
+    override fun onStop() {
+        Engine.visible = false
+        super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        // Post the ongoing notification again now that it can be seen.
+        if (code == Notices.REQUEST) RelayService.start(this, again = true)
     }
 
     override fun onDestroy() {
-        if (!isChangingConfigurations) stopService(Intent(this, RelayService::class.java))
         super.onDestroy()
-    }
-}
-
-// Keeps the activity-owned Flutter engine's process foreground while the
-// task exists. Closing the task also ends the notification and radio work.
-class RelayService : Service() {
-    override fun onBind(intent: Intent?) = null
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val channel = "nearby"
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, "Nearby devices", NotificationManager.IMPORTANCE_LOW)
-        )
-        val open = PendingIntent.getActivity(this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(this, channel)
-            .setContentTitle("HopFerry is helping nearby")
-            .setContentText("Looking for devices to carry private messages.")
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .build()
-        try {
-            startForeground(21, notification)
-        } catch (_: SecurityException) {
-            stopSelf()
+        if (Engine.screen === this) {
+            Engine.screen = null
+            if (!isChangingConfigurations) Engine.screenClosed(this)
         }
-        return START_NOT_STICKY
     }
 }
