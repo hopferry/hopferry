@@ -28,10 +28,10 @@ Every connected HopFerry device helps automatically over **Bluetooth or local Wi
 
 | Device | [Get the preview](https://github.com/hopferry/hopferry/releases) | Open it |
 | --- | --- | --- |
-| Android 12+ · ARM64 | `HopFerry-Android-arm64.apk` | Open the APK on your phone. |
-| Windows 11 · x64 | `HopFerry-Windows-x64.zip` | Extract the entire folder, then open `hopferry.exe`. |
+| Android 12+ · ARM64 | [**HopFerry-Android-arm64.apk**](https://github.com/hopferry/hopferry/releases/download/v0.1.0-preview.1/HopFerry-Android-arm64.apk) | Open the APK on your phone. |
+| Windows 11 · x64 | [**HopFerry-Windows-x64.zip**](https://github.com/hopferry/hopferry/releases/download/v0.1.0-preview.1/HopFerry-Windows-x64.zip) | Extract the entire folder, then open `hopferry.exe`. |
 
-Check each download against the SHA-256 file on its release page. The Windows app is unsigned and Windows may display a SmartScreen warning.
+Check each download against the [SHA-256 file](https://github.com/hopferry/hopferry/releases/download/v0.1.0-preview.1/SHA256SUMS.txt). The Windows app is unsigned and Windows may display a SmartScreen warning.
 
 <img align="right" src="https://raw.githubusercontent.com/hopferry/hopferry/main/preview.png" width="192" alt="Welcome screen showing a little ferry on the water">
 
@@ -71,6 +71,7 @@ HopFerry’s original code is available under the [Apache License 2.0](LICENSE).
 
 ### Working in the preview
 
+- [x] [First public preview](https://github.com/hopferry/hopferry/releases/tag/v0.1.0-preview.1) with a signed Android APK and a Windows ZIP tested for launch
 - [x] Android and Windows clients with one-time invitations and mutual confirmation
 - [x] Encrypted text, local history and delivery confirmations
 - [x] Automatic forwarding over nearby Bluetooth and local Wi-Fi connections

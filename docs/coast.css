@@ -9,7 +9,7 @@ nav a:hover{color:var(--mint)}
 .tag,.hud,.hud>span,.ctas,.why,.columns{display:flex;align-items:center}
 .tag{font-size:13px;letter-spacing:.025em;color:#b9d4ff;gap:12px;margin:0 0 24px}
 i{display:inline-block;border-radius:50%;width:8px;height:8px;background:var(--mint);box-shadow:0 0 0 5px #63f4cd17,0 0 18px #62fadf}
-h1{font-size:clamp(52px,6.42vw,91px);letter-spacing:-.073em;line-height:1.08}
+h1{font-size:clamp(52px,6.42vw,91px);letter-spacing:-.055em;line-height:1.08}
 em{color:var(--mint)}
 .hero p{margin:26px 0 32px;color:#d1dafa;font-size:clamp(16px,1.45vw,20px);max-width:445px}
 .ctas{gap:28px;font-size:16px;font-weight:700}
