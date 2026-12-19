@@ -1,0 +1,87 @@
+name: HopFerry builds
+on:
+  push:
+    branches: [main]
+    paths: ['app/**','core/**','.github/workflows/check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          cache: true
+      - run: cargo test --locked && cargo build --locked
+        working-directory: core
+      - run: |
+          flutter pub get
+          flutter analyze
+          LD_LIBRARY_PATH="$PWD/../core/target/debug" flutter test
+        working-directory: app
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+          cargo ndk -t arm64-v8a -p 31 -o ../app/android/app/src/main/jniLibs build --locked --release
+        working-directory: core
+      - run: flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }}
+        working-directory: app
+      - name: Sign and verify APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          STORE: ${{ secrets.ANDROID_SIGNING_STORE }}
+          PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          tool=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          echo "$STORE" | base64 -d > "$RUNNER_TEMP/sign.p12"
+          apk=$(find app/build/app/outputs -name '*release*.apk' | head -1)
+          "$tool" sign --ks "$RUNNER_TEMP/sign.p12" --ks-type PKCS12 --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HopFerry-Android-arm64.apk "$apk"
+          "$tool" verify --verbose --print-certs HopFerry-Android-arm64.apk
+          unzip -l HopFerry-Android-arm64.apk | grep lib/arm64-v8a/libhopferry.so
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: HopFerry-Android-arm64
+          path: HopFerry-Android-arm64.apk
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          cache: true
+      - run: cargo build --release --locked
+        working-directory: core
+      - run: flutter build windows
+        working-directory: app
+      - name: Package Windows application
+        run: |
+          $dir = 'app/build/windows/x64/runner/Release'
+          foreach ($file in 'hopferry.exe','flutter_windows.dll','hopferry.dll','data/app.so') {
+            if (!(Test-Path "$dir/$file")) { throw "Missing $file" }
+          }
+          Compress-Archive -Path "$dir/*" -DestinationPath HopFerry-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HopFerry-Windows-x64
+          path: HopFerry-Windows-x64.zip
+          if-no-files-found: error

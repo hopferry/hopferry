@@ -1,0 +1,26 @@
+name: hopferry
+description: Offline private messenger
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  ffi: ^2.1.3
+  path_provider: ^2.1.5
+  flutter_secure_storage: ^9.2.4
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.0.0
+  universal_ble: ^3.5.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Jakarta
+      fonts:
+        - asset: fonts/PlusJakartaSans.ttf

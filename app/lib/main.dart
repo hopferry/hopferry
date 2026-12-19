@@ -1,0 +1,673 @@
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import 'harbour.dart';
+import 'network.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final ferry = Ferry();
+  try {
+    await ferry.start();
+  } catch (_) {
+    runApp(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Text('Could not open your private chats. Restart HopFerry.'),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+  runApp(HopFerry(ferry));
+}
+
+const ocean = Color(0xff4156e8);
+
+class HopFerry extends StatelessWidget {
+  final Ferry ferry;
+  const HopFerry(this.ferry, {super.key});
+  ThemeData theme(Brightness b) {
+    final colors = ColorScheme.fromSeed(seedColor: ocean, brightness: b);
+    return ThemeData(
+      fontFamily: "Jakarta",
+      colorScheme: colors,
+      scaffoldBackgroundColor: b == Brightness.light
+          ? const Color(0xfff6f7fc)
+          : const Color(0xff101326),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: ocean,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(0, 54),
+          textStyle: const TextStyle(
+              fontFamily: "Jakarta", fontWeight: FontWeight.w700, fontSize: 16),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colors.surfaceContainerHighest.withAlpha(120),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(20),
+          borderSide: BorderSide.none,
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'HopFerry',
+        theme: theme(Brightness.light),
+        darkTheme: theme(Brightness.dark),
+        home: Home(ferry),
+      );
+}
+
+const gap = SizedBox(height: 16);
+const large = TextStyle(
+  fontWeight: FontWeight.w900,
+  fontSize: 31,
+  letterSpacing: -1.2,
+);
+const strong = TextStyle(fontWeight: FontWeight.w700, fontSize: 17);
+const destinations = ['Chats', 'Friends', 'Nearby', 'Settings'];
+const icons = [
+  Icons.forum_rounded,
+  Icons.people_rounded,
+  Icons.radar_rounded,
+  Icons.settings_rounded,
+];
+
+class Home extends StatefulWidget {
+  final Ferry ferry;
+  const Home(this.ferry, {super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  Ferry get net => widget.ferry;
+  Json get data => net.view;
+  List get friends => data['friends'];
+  final input = TextEditingController(),
+      draft = TextEditingController(),
+      code = TextEditingController();
+  int tab = 0;
+  bool adding = false;
+  String? selected;
+  int before = 0;
+  @override
+  void dispose() {
+    input.dispose();
+    draft.dispose();
+    code.dispose();
+    super.dispose();
+  }
+
+  void act(String op, [String arg = '', String? text]) {
+    try {
+      net.act(op, arg, text);
+      if (op == 'send') {
+        draft.clear();
+      }
+    } on FormatException catch (e) {
+      toast(e.message);
+    }
+  }
+
+  void toast(String message) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(message)));
+  void go(int i) => setState(() {
+        tab = i;
+        selected = null;
+        adding = false;
+        draft.clear();
+      });
+  void add() => setState(() {
+        adding = true;
+        before = friends.length;
+        selected = null;
+        code.clear();
+      });
+  Widget panel(List<Widget> items) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(24),
+            children: items,
+          ),
+        ),
+      );
+  Widget title(String s) => Text(s, style: large);
+  Widget brand() => const Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.directions_boat_filled_rounded, color: ocean, size: 32),
+          SizedBox(width: 9),
+          Text(
+            'HopFerry',
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -1,
+            ),
+          ),
+        ],
+      );
+  Widget button(String s, IconData icon, VoidCallback tap) =>
+      FilledButton.icon(onPressed: tap, icon: Icon(icon), label: Text(s));
+  Widget welcome() => panel([
+        brand(),
+        gap,
+        const Harbour(),
+        gap,
+        title('Hello, neighbour.'),
+        gap,
+        const Text(
+          'Chat without internet. Everyone helps by carrying private messages for others while HopFerry is open. Only the people chatting can read them.',
+          style: TextStyle(fontSize: 16, height: 1.45),
+        ),
+        gap,
+        TextField(
+          controller: input,
+          maxLength: 32,
+          decoration: const InputDecoration(
+            labelText: 'What should friends call you?',
+            prefixIcon: Icon(Icons.face_rounded),
+          ),
+        ),
+        gap,
+        button('Join & help carry messages', Icons.arrow_forward_rounded, () {
+          if (input.text.trim().isEmpty) {
+            toast('Enter your name first');
+            return;
+          }
+          act('name', input.text.trim());
+        }),
+        gap,
+        const Text(
+          'Keep HopFerry open. Allow Bluetooth to meet nearby devices, even without Wi-Fi.',
+          textAlign: TextAlign.center,
+        ),
+      ]);
+  Widget avatar(Json f) => CircleAvatar(
+        radius: 24,
+        backgroundColor: Colors
+            .primaries[f['id'].hashCode % Colors.primaries.length].shade100,
+        child: Text(
+          (f['name'] as String).characters.firstOrNull?.toUpperCase() ?? '?',
+          style: const TextStyle(
+            color: Color(0xff1b2146),
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      );
+  List messages(Json f) =>
+      (data['messages'] as List).where((m) => m['friend'] == f['id']).toList();
+  bool get offline => net.socket == null && !net.radio.scanning;
+  String get nearby => offline
+      ? 'Looking for a connection'
+      : net.peers.isEmpty
+          ? 'Looking for neighbours'
+          : '${net.peers.length} nearby';
+  Widget status() => ListTile(
+        onTap: () => go(2),
+        leading: Icon(
+          Icons.wifi_tethering_rounded,
+          color: offline ? Colors.orange : const Color(0xff119976),
+        ),
+        title: Text(nearby, style: strong),
+        subtitle: Text(
+          offline
+              ? 'Tap to reconnect'
+              : "Helping on ${[
+                  if (net.radio.scanning) 'Bluetooth',
+                  if (net.socket != null) 'Wi-Fi'
+                ].join(' & ')}",
+        ),
+        trailing: const Icon(Icons.chevron_right),
+      );
+  Widget directory() => ListView(
+        padding: const EdgeInsets.all(22),
+        children: [
+          Row(
+            children: [
+              Expanded(child: title(destinations[tab])),
+              IconButton.filled(
+                tooltip: 'Add a friend',
+                onPressed: add,
+                icon: const Icon(Icons.person_add_alt_1_rounded),
+              ),
+            ],
+          ),
+          gap,
+          status(),
+          gap,
+          if (friends.isEmpty) ...[
+            const Harbour(),
+            gap,
+            const Text(
+              'Who’s coming aboard?',
+              style: strong,
+              textAlign: TextAlign.center,
+            ),
+            gap,
+            const Text(
+              'Share an invitation to start your first private chat.',
+              textAlign: TextAlign.center,
+            ),
+            gap,
+            button('Add a friend', Icons.add_rounded, add),
+          ],
+          for (final f in friends)
+            ListTile(
+              leading: avatar(f),
+              selected: f['id'] == selected,
+              title: Text(f['name'], style: strong),
+              subtitle: Text(
+                !(f['me'] && f['them'])
+                    ? 'Confirm friendship'
+                    : tab == 1
+                        ? 'Connected'
+                        : messages(f).lastOrNull?['text'] ?? 'Say hello 👋',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () => setState(() {
+                if (selected != f['id']) {
+                  draft.clear();
+                }
+                selected = f['id'];
+                adding = false;
+              }),
+            ),
+        ],
+      );
+  Future<void> scan() async {
+    bool done = false;
+    final result = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => Scaffold(
+          appBar: AppBar(title: const Text('Scan invitation')),
+          body: MobileScanner(
+            onDetect: (capture) {
+              final raw = capture.barcodes.firstOrNull?.rawValue;
+              if (!done && raw != null) {
+                done = true;
+                Navigator.pop(ctx, raw);
+              }
+            },
+          ),
+        ),
+      ),
+    );
+    if (mounted && result != null) {
+      code.text = result;
+      act('pair', result);
+    }
+  }
+
+  Widget invitation() {
+    final secret = data['code'];
+    if (friends.length > before) {
+      return chat(friends.last);
+    }
+    return panel([
+      title('Add a friend'),
+      gap,
+      if (secret == null) ...[
+        const Text(
+          'One of you creates an invitation. The other scans it or types the code.',
+        ),
+        gap,
+        button('Create an invitation', Icons.qr_code, () => act('pair')),
+        gap,
+        const Divider(),
+        gap,
+        if (Platform.isAndroid)
+          OutlinedButton.icon(
+            onPressed: scan,
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Scan an invitation'),
+          ),
+        gap,
+        TextField(
+          controller: code,
+          maxLines: 3,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(labelText: 'Invitation code'),
+        ),
+        gap,
+        button('Use code', Icons.arrow_forward, () {
+          final s = code.text.replaceAll(RegExp(r'[\s-]'), '');
+          if (s.isNotEmpty) {
+            act('pair', s);
+          }
+        }),
+      ] else ...[
+        const Text('Waiting for your friend…', style: strong),
+        gap,
+        const Text(
+          'Keep both apps open. Share this code privately with one person only. It expires in an hour.',
+        ),
+        gap,
+        Center(
+          child: QrImageView(
+            data: secret,
+            size: 218,
+            backgroundColor: Colors.white,
+          ),
+        ),
+        gap,
+        SelectableText(
+          secret,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontFamily: 'monospace'),
+        ),
+        TextButton.icon(
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: secret));
+            toast('Invitation copied');
+          },
+          icon: const Icon(Icons.copy),
+          label: const Text('Copy code'),
+        ),
+        TextButton(
+          onPressed: () => act('cancel'),
+          child: const Text('Cancel invitation'),
+        ),
+      ],
+    ]);
+  }
+
+  Widget chat(Json f) {
+    final id = f['id'];
+    if (!(f['me'] && f['them'])) {
+      return panel([
+        avatar(f),
+        gap,
+        title(f['name']),
+        gap,
+        const Text(
+          'Check that this ID matches the one in your friend’s Settings.',
+        ),
+        gap,
+        SelectableText(id),
+        gap,
+        if (!f['me'])
+          button('Confirm friend', Icons.check, () => act('confirm', id))
+        else
+          const Text('Waiting for your friend to confirm…'),
+      ]);
+    }
+    final thread = messages(f).reversed.toList();
+    return Column(
+      children: [
+        ListTile(
+          leading: avatar(f),
+          title: Text(f['name'], style: strong),
+          subtitle: const Text('Private conversation'),
+        ),
+        Expanded(
+          child: thread.isEmpty
+              ? const Center(child: Text('Send a hello 👋', style: strong))
+              : ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: thread.length,
+                  itemBuilder: (context, i) {
+                    final m = thread[i];
+                    final bool mine = m['mine'];
+                    final time = DateTime.fromMillisecondsSinceEpoch(
+                      m['time'] * 1000,
+                    );
+                    return Align(
+                      alignment:
+                          mine ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * .69,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                          horizontal: 16,
+                        ),
+                        decoration: BoxDecoration(
+                          color: mine
+                              ? ocean
+                              : Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              m['text'],
+                              style: TextStyle(
+                                fontSize: 16,
+                                color: mine ? Colors.white : null,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              [
+                                TimeOfDay.fromDateTime(time).format(context),
+                                if (mine)
+                                  m['delivered'] == true
+                                      ? 'Delivered'
+                                      : DateTime.now()
+                                                  .difference(time)
+                                                  .inDays >=
+                                              7
+                                          ? 'Unconfirmed'
+                                          : 'Awaiting delivery',
+                              ].join(' · '),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: mine ? Colors.white70 : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: draft,
+                  minLines: 1,
+                  maxLines: 4,
+                  decoration: const InputDecoration(hintText: 'Message'),
+                ),
+              ),
+              IconButton.filled(
+                tooltip: 'Send',
+                onPressed: () {
+                  if (draft.text.trim().isNotEmpty) {
+                    act('send', id, draft.text.trim());
+                  }
+                },
+                icon: const Icon(Icons.send_rounded),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget info() => tab == 2
+      ? panel([
+          title('Nearby'),
+          gap,
+          const Harbour(),
+          gap,
+          status(),
+          if (net.socket == null || !net.radio.scanning)
+            button('Try again', Icons.refresh, net.connect),
+          gap,
+          const Text('Every phone and computer helps', style: strong),
+          gap,
+          const Text(
+            'When two devices meet, they pass messages along automatically. A passing car can take a message down the road, then hand it to another phone or computer. Both need HopFerry open and enough time to connect.',
+          ),
+          gap,
+          Text(net.radio.advertising
+              ? 'Bluetooth • Looking and visible'
+              : net.radio.scanning
+                  ? 'Bluetooth • Looking only'
+                  : 'Bluetooth • Unavailable'),
+          gap,
+          Text('Items waiting to travel: ${data["pending"]}'),
+          const Text('Includes invitations and delivery confirmations.'),
+        ])
+      : panel([
+          title('Settings'),
+          gap,
+          Text(data['name'], style: strong),
+          gap,
+          const Text('My HopFerry ID'),
+          SelectableText(data['id']),
+          gap,
+          const Divider(),
+          gap,
+          const Text('Helping others', style: strong),
+          gap,
+          const Text(
+            'Always on while connected. Messages travel over Bluetooth or local Wi-Fi and expire after seven days. Keep the app open to help.',
+          ),
+          gap,
+          const Text('HopFerry • Early preview'),
+        ]);
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: net,
+        builder: (context, _) {
+          final wide = MediaQuery.sizeOf(context).width >= 850;
+          final onboard = data['name'] == '';
+          final detail = adding || selected != null;
+          final page = adding
+              ? invitation()
+              : selected != null
+                  ? chat(friends.firstWhere((f) => f['id'] == selected))
+                  : null;
+          return PopScope(
+            canPop: !detail,
+            onPopInvokedWithResult: (pop, _) {
+              if (!pop) {
+                go(tab);
+              }
+            },
+            child: Scaffold(
+              bottomNavigationBar: wide || onboard || detail
+                  ? null
+                  : NavigationBar(
+                      selectedIndex: tab,
+                      onDestinationSelected: go,
+                      destinations: [
+                        for (int i = 0; i < 4; i++)
+                          NavigationDestination(
+                            icon: Icon(icons[i]),
+                            label: destinations[i],
+                          ),
+                      ],
+                    ),
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    if (net.fault != null) Text(net.fault!),
+                    Expanded(
+                      child: onboard
+                          ? welcome()
+                          : Row(
+                              children: [
+                                if (wide) ...[
+                                  NavigationRail(
+                                    selectedIndex: tab,
+                                    onDestinationSelected: go,
+                                    labelType: NavigationRailLabelType.all,
+                                    leading: const Padding(
+                                      padding:
+                                          EdgeInsets.symmetric(vertical: 20),
+                                      child: Icon(
+                                        Icons.directions_boat_rounded,
+                                        color: ocean,
+                                        size: 36,
+                                      ),
+                                    ),
+                                    destinations: [
+                                      for (int i = 0; i < 4; i++)
+                                        NavigationRailDestination(
+                                          icon: Icon(icons[i]),
+                                          label: Text(destinations[i]),
+                                        ),
+                                    ],
+                                  ),
+                                  const VerticalDivider(width: 1),
+                                ],
+                                if (wide && tab < 2) ...[
+                                  SizedBox(width: 345, child: directory()),
+                                  const VerticalDivider(width: 1),
+                                ],
+                                Expanded(
+                                  child: detail
+                                      ? Column(
+                                          children: [
+                                            Align(
+                                              alignment: Alignment.centerLeft,
+                                              child: BackButton(
+                                                onPressed: () => go(tab),
+                                              ),
+                                            ),
+                                            Expanded(child: page!),
+                                          ],
+                                        )
+                                      : tab >= 2
+                                          ? info()
+                                          : wide
+                                              ? panel([
+                                                  brand(),
+                                                  gap,
+                                                  const Harbour(),
+                                                  gap,
+                                                  const Text(
+                                                    'Choose a conversation or add a friend.',
+                                                    textAlign: TextAlign.center,
+                                                  ),
+                                                ])
+                                              : directory(),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+}

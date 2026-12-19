@@ -1,0 +1,13 @@
+**/target/
+**/build/
+**/.dart_tool/
+**/.flutter-plugins*
+**/*.dll
+**/*.so
+**/.idea/
+/dist/
+/HopFerry-source.zip
+*.p12
+*.pem
+*.jks
+*.keystore
