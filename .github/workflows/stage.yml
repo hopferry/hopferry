@@ -1,0 +1,60 @@
+name: Stage verified downloads
+on:
+  workflow_dispatch:
+    inputs:
+      windows_run:
+        description: Windows build run
+        required: true
+      android_run:
+        description: Android build run
+        required: true
+      tag:
+        description: Draft release tag
+        required: true
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      WINDOWS: ${{ inputs.windows_run }}
+      ANDROID: ${{ inputs.android_run }}
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Only stage artifacts for matching sources in a draft
+        run: |
+          set -eu
+          [[ "$TAG" =~ ^v[0-9][0-9a-zA-Z.-]+$ ]]
+          test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = true
+          target=$(gh release view "$TAG" --json targetCommitish -q .targetCommitish)
+          for run in "$ANDROID" "$WINDOWS"; do
+            [[ "$run" =~ ^[0-9]+$ ]]
+            meta=$(gh api "repos/$GH_REPO/actions/runs/$run")
+            jq -e --arg repo "$GH_REPO" '.head_repository.full_name==$repo and .head_branch=="main" and .path==".github/workflows/check.yml" and (.event=="push" or .event=="workflow_dispatch")' <<<"$meta"
+            sha=$(jq -r .head_sha <<<"$meta")
+            gh api "repos/$GH_REPO/compare/$sha...$target" | jq -e '(.status=="ahead" or .status=="identical") and (.files|length)<300 and all(.files[]; (.filename|test("^(app|core)/")|not))'
+          done
+      - name: Verify both packages and add checksums
+        run: |
+          set -eu
+          gh run download "$WINDOWS" -n HopFerry-Windows-x64
+          gh run download "$ANDROID" -n HopFerry-Android-arm64
+          gh release download "$TAG" -p HopFerry-notices.zip
+          unzip -tq HopFerry-Windows-x64.zip
+          unzip -tq HopFerry-Android-arm64.apk
+          tool=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tool" verify --print-certs HopFerry-Android-arm64.apk | grep 'certificate SHA-256 digest: 1467e924e73f475ebd33feb289980ae99c71ae0c848f78b84a72d0b36787a162'
+          sha256sum HopFerry-Android-arm64.apk HopFerry-Windows-x64.zip HopFerry-notices.zip | tee SHA256SUMS.txt
+          for file in HopFerry-Android-arm64.apk HopFerry-Windows-x64.zip SHA256SUMS.txt; do
+            digest=$(gh release view "$TAG" --json assets | jq -r --arg file "$file" '.assets[] | select(.name==$file) | .digest')
+            if [ -z "$digest" ]; then
+              gh release upload "$TAG" "$file"
+            else
+              test "$digest" = "sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            fi
+          done
