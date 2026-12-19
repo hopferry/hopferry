@@ -1,6 +1,8 @@
 // Miniature archipelago. Distances, transfer times and routes are illustrative.
 import * as T from './vendor/three.module.min.js';
 
+import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
+
 const panel = document.querySelector('.model');
 const canvas = panel.querySelector('canvas');
 const pause = document.querySelector('#pause');
@@ -27,6 +29,9 @@ const cube=new T.BoxGeometry(),sphere=new T.SphereGeometry(1,16,10);
 function box(g,x,y,z,w,h,d,c,lit){
   const m=mesh(g,cube,c,x,y,z,lit);m.scale.set(w,h,d);return m;
 }
+function rounded(g,x,y,z,w,h,d,r,c){
+  return mesh(g,new RoundedBoxGeometry(w,h,d,2,r),c,x,y,z);
+}
 function ball(g,x,y,z,r,c,lit){
   const m=mesh(g,sphere,c,x,y,z,lit);m.scale.setScalar(r);return m;
 }
@@ -45,7 +50,27 @@ const sea=group(world);
 sea.scale.z=.78;
 cone(sea,0,-.68,0,7.66,7.43,.45,0x12308c,64);
 cone(sea,0,-.38,0,7.7,7.66,.18,0x40d6fc,64);
-cone(sea,0,-.15,0,7.7,7.7,.31,0x137fce,64);
+// Paint depth, shallows and narrow bands of foam onto one shared sea surface.
+cone(sea,0,-.15,0,7.7,7.7,.31,0x116ebe,96);
+const top=new T.CircleGeometry(7.69,96);
+const lagoon=document.createElement('canvas');
+lagoon.width=lagoon.height=768;
+const ctx=lagoon.getContext('2d');
+const deep=ctx.createLinearGradient(0,0,150,768);
+deep.addColorStop(0,'#1247ad');deep.addColorStop(.45,'#078ad8');deep.addColorStop(1,'#154ed1');
+ctx.fillStyle=deep;ctx.fillRect(0,0,768,768);
+ctx.translate(384,384);ctx.scale(768/15.38,768/(15.38*.78));
+for(const [x,z,r] of [[-4.45,0,2.52],[4.46,-.16,2.52],[-2.9,3.8,1.02]]){
+  const edge=ctx.createRadialGradient(x,z,r,x,z,r+1.57);
+  edge.addColorStop(0,'#baffef');edge.addColorStop(.25,'#27decf');edge.addColorStop(1,'#03c5de00');
+  ctx.fillStyle=edge;ctx.beginPath();ctx.arc(x,z,r+1.57,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#d0fff7';ctx.lineWidth=.032;ctx.setLineDash([.26,.09,.6,.31]);
+  ctx.beginPath();ctx.arc(x,z,r+.55,0,Math.PI*2);ctx.stroke();
+}
+const texture=new T.CanvasTexture(lagoon);texture.colorSpace=T.SRGBColorSpace;
+const surface=new T.Mesh(top,new T.MeshStandardMaterial({map:texture,roughness:.44}));
+surface.rotation.x=-Math.PI/2;surface.position.y=.009;surface.receiveShadow=true;sea.add(surface);
+
 let seed=37;
 const rand=()=>((seed=seed*16807%2147483647)/2147483647);
 const ripples=group(sea);
@@ -68,18 +93,18 @@ function island(x,z,r,h){
 const west=island(-4.45,0,2.52,1.12),east=island(4.46,-.16,2.52,1.12);
 const rock=island(-2.9,3.8,1.02,.52);
 function pine(g,x,z,s){
-  const tree=group(g,x,0,z);tree.scale.setScalar(s);
+  const tree=group(g,x,0,z);tree.name="roadside";tree.scale.setScalar(s);
   cone(tree,0,.28,0,.09,.11,.52,0x82533f,7);
   cone(tree,0,.78,0,.04,.55,1.16,0x12686b,8);
   cone(tree,0,1.18,0,0,.45,1.08,0x17987a,8);
   cone(tree,0,1.55,0,0,.34,.94,0x43bf87,8);
 }
-for(const shore of [west,east]){
-  for(const [x,z,s] of [[-1.6,-1,.88],[-.9,-1.65,1.17],[.3,-1.86,1],[1.38,-1.22,.72],[-1.85,.42,.63],[.32,1.75,.55]])pine(shore,x,z,s);
-}
+// The islands have different landing areas. Keep the inner shores open.
+for(const [x,z,s] of [[-1.76,-.95,.76],[-.7,-1.83,1.12],[.51,-1.88,.95],[1.48,-1.37,.59],[-1.88,.85,.61],[.66,1.89,.48]])pine(west,x,z,s);
+for(const [x,z,s] of [[-1.4,-1.34,.63],[-.55,-1.96,1.14],[.66,-1.94,.8],[1.9,-.62,.84],[1.76,.69,.62],[-1.32,1.64,.48]])pine(east,x,z,s);
 function house(g,x,z,scale,color,rot){
   const home=group(g,x,0,z);
-  home.scale.setScalar(scale);home.rotation.y=rot;
+  home.name="roadside";home.scale.setScalar(scale);home.rotation.y=rot;
   box(home,0,.74,0,1.78,1.48,1.64,color);
   box(home,0,.07,0,1.92,.14,1.76,cream);
   const attic=box(home,0,1.46,0,1.24,1.24,1.63,color);
@@ -96,40 +121,106 @@ function house(g,x,z,scale,color,rot){
   ball(home,.11,.55,.9,.042,gold);
   box(home,0,1.62,.84,.3,.27,.05,gold,true);
 }
-house(west,-.43,.15,1.08,0xf65c49,.45);
-house(east,.14,-.45,1.06,0xffaf48,-.46);
-house(east,1.17,.9,.63,0xef6258,-.37);
+house(west,-.48,.18,1.04,0xf65c49,.28);
+house(east,.43,-.37,1,0xffaf48,-.23);
+house(east,.49,1.45,.55,0xef6258,-.19);
 pine(rock,-.47,.37,.38);
 for(let i=0;i<5;i++)cone(rock,.14,.25+i*.46,0,.44-i*.041,.48-i*.041,.47,i%2?orange:cream);
 cone(rock,.14,2.32,0,.5,.45,.13,ink);
 cone(rock,.14,2.64,0,.28,.28,.52,gold);
 ball(rock,.14,2.65,0,.33,0xffea8b,true);
 cone(rock,.14,3,0,0,.52,.45,orange);
-const bridge=group(world,0,1.23,.52);
-box(bridge,0,-.15,0,6.7,.33,1.28,0xb5add1);
-box(bridge,0,.038,0,6.7,.1,1.16,0x495380);
-for(let i=-6;i<=6;i++)box(bridge,i*.5,.094,0,.23,.018,.04,cream);
+// A small rotating harbour light and a ring of railings around its lantern.
+for(let i=0;i<8;i++){
+  const a=i*Math.PI/4;
+  box(rock,.14+.39*Math.cos(a),2.54,.39*Math.sin(a),.034,.39,.034,ink);
+}
+const balcony=mesh(rock,new T.TorusGeometry(.4,.028,6,24),ink,.14,2.72,0);
+balcony.rotation.x=Math.PI/2;
+const beacon=group(rock,.14,2.65,0);
+const beamGeo=new T.ConeGeometry(.54,2.55,24,1,true);
+const beamMaterial=new T.ShaderMaterial({
+  transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
+  vertexShader:'varying float f;void main(){f=uv.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'varying float f;void main(){gl_FragColor=vec4(1.,.78,.38,.25*f*f);}'
+});
+const beam=new T.Mesh(beamGeo,beamMaterial);beam.rotation.z=Math.PI/2;beam.position.x=1.27;beacon.add(beam);
+const gulls=group(world,-.55,4.33,-3.6);
+for(const [x,y,size] of [[-1,0,.73],[0,.44,1],[.95,-.04,.64]]){
+  const bird=group(gulls,x,y,0);bird.scale.setScalar(size);
+  for(const side of [-1,1]){
+    const wing=new T.QuadraticBezierCurve3(V(0,0,0),V(.18*side,.26,0),V(.44*side,.15,-.03));
+    mesh(bird,new T.TubeGeometry(wing,8,.033,5,false),cream,0,0,0,true);
+  }
+}
+// The bridge, turnarounds and delivery positions share the same centreline.
+const lane=.47, stop=2.34, roadZ=.13, roadY=1.32;
+const bridge=group(world,0,roadY,roadZ);
+const asphalt=0x38416a;
+box(bridge,0,-.18,0,stop*2,.28,2.22,0xb4b5dd);
+box(bridge,0,-.037,0,stop*2,.074,2.06,asphalt);
+for(let i=-4;i<=4;i++)box(bridge,i*.45,.005,0,.22,.012,.042,0xffde88);
 for(const side of [-1,1]){
-  for(const x of [-1.65,1.65])box(bridge,x,-.79,side*.42,.4,1.54,.27,0x8277a1);
-  for(let i=-4;i<=4;i++)box(bridge,i*.72,.18,side*.63,.065,.36,.065,cream);
-  box(bridge,0,.36,side*.63,5.86,.06,.065,cream);
+  // Round paved ends give the car room to follow an arc instead of pivoting.
+  cone(bridge,side*stop,-.104,0,1.16,1.18,.18,cream,48);
+  cone(bridge,side*stop,-.046,0,1.09,1.09,.09,asphalt,48);
+  cone(bridge,side*stop,.006,0,.085,.085,.012,gold);
+  box(bridge,0,-.12,side*1.09,4.5,.16,.08,blue);
+  for(const x of [-1.54,1.54]){
+    box(bridge,x,-.81,side*.81,.36,1.28,.34,0x8387ad);
+    box(bridge,x,-1.19,side*.81,.56,.23,.55,0xb9bcdf);
+  }
+  const arch=new T.QuadraticBezierCurve3(V(-1.54,-1.05,side*.84),V(0,.33,side*.84),V(1.54,-1.05,side*.84));
+  mesh(bridge,new T.TubeGeometry(arch,24,.12,8,false),cream,0,0,0);
+  for(let j=-3;j<=3;j++){
+    const x=j*.67;
+    box(bridge,x,.16,side*1.06,.077,.38,.077,ink).name='roadside';
+    if(Math.abs(j)===3){
+      box(bridge,x,.49,side*1.06,.076,.58,.076,ink).name='roadside';
+      ball(bridge,x,.82,side*1.06,.115,0xffdd95,true);
+    }
+  }
+  box(bridge,0,.32,side*1.06,4.12,.07,.07,cream).name='roadside';
 }
 const car=group(bridge);
-box(car,0,.38,0,1.26,.34,.66,orange);
-box(car,-.07,.68,0,.74,.35,.58,ink);
-box(car,-.07,.86,0,.8,.09,.66,orange);
-box(car,-.07,.68,0,.065,.35,.61,orange);
+car.name='car';
+rounded(car,0,.33,0,1.18,.35,.63,.105,0xff570d);
+rounded(car,-.07,.58,0,.84,.41,.565,.105,0x13294c);
+rounded(car,-.07,.78,0,.81,.1,.61,.05,orange);
+box(car,-.12,.61,0,.061,.32,.58,orange);
+const wheels=[];
 for(const side of [-1,1]){
-  for(const x of [-.39,.39]){
-    cone(car,x,.25,side*.33,.18,.18,.12,ink).rotation.x=Math.PI/2;
-    cone(car,x,.25,side*.4,.08,.08,.02,cream).rotation.x=Math.PI/2;
+  for(const x of [-.365,.365]){
+    const hub=group(car,x,.16,side*.305);
+    cone(hub,0,0,0,.16,.16,.105,0x10182f).rotation.x=Math.PI/2;
+    cone(hub,0,0,side*.061,.087,.087,.023,cream).rotation.x=Math.PI/2;
+    box(hub,0,.042,side*.074,.025,.05,.01,ink);
+    wheels.push(hub);
   }
-  box(car,.637,.41,side*.2,.06,.13,.16,0xfff6a0,true);
+  box(car,.58,.36,side*.18,.032,.105,.135,0xfff6a0,true);
+  box(car,-.58,.36,side*.18,.032,.1,.12,0xe71826,true);
+  box(car,side*.58,.236,0,.055,.067,.51,cream);
 }
+const ease=t=>t*t*(3-2*t);
+const clamp=t=>Math.max(0,Math.min(t,1));
+const turnLength=lane*Math.PI;
+function drive(progress){
+  // Stop to exchange packets, then follow a continuous closed loop.
+  const out=ease(clamp(progress-1));
+  const turnEast=ease(clamp((progress-2.5)*2));
+  const back=ease(clamp((progress-3)/.63));
+  const turnWest=ease(clamp((progress-3.63)/.37));
+  const yaw=(turnEast+turnWest)*Math.PI;
+  car.position.set(stop*(2*(out-back)-1)+lane*Math.sin(yaw),0,lane*Math.cos(yaw));
+  car.rotation.y=yaw;
+  const distance=2*stop*(out+back)+turnLength*(turnEast+turnWest);
+  for(const wheel of wheels)wheel.rotation.z=-distance/.16;
+}
+export {world,drive};
 const ferry=group(world,1,.1,3.64);
 ferry.rotation.y=-.21;
-box(ferry,0,.23,0,2.1,.45,.94,ink);
-box(ferry,0,.46,0,2.24,.095,1,orange);
+rounded(ferry,0,.2,0,2.18,.53,.94,.18,ink);
+rounded(ferry,0,.46,0,2.24,.095,1,.04,orange);
 box(ferry,0,.72,0,1.74,.52,.84,cream);
 box(ferry,.2,1.1,0,.95,.42,.7,cream);
 box(ferry,.2,1.32,0,1.07,.09,.8,blue);
@@ -139,7 +230,8 @@ cone(ferry,-.52,1.24,0,.14,.17,.56,orange);
 cone(ferry,.1,1.66,0,.027,.027,.68,cream);
 box(ferry,.33,1.9,0,.46,.23,.045,orange);
 for(let i=0;i<6;i++)ball(ferry,-1.2-i*.2,.06,rand()*.7-.35,.09,cream,true);
-const sender=V(-4.8,4.02,.1),drop=V(-2.4,2.57,.52),pickup=V(2.4,2.57,.52),friend=V(4.64,3.94,-.6);
+const sender=V(-4.96,4.44,.1),friend=V(4.88,4.36,-.6);
+const drop=V(-stop,roadY+1.35,roadZ+lane),pickup=V(stop,drop.y,drop.z);
 const routes=[
  new T.QuadraticBezierCurve3(sender,V(-3.3,5,.5),drop),
  new T.LineCurve3(drop,pickup),
@@ -148,8 +240,9 @@ const routes=[
 ];
 const dots=routes.map((path,i)=>path.getPoints(i===3?28:11).map(p=>ball(world,p.x,p.y,p.z,.055,mint,true)));
 const mail=group(world);
-box(mail,0,0,0,.88,.6,.12,cream,true);
-for(const side of [-1,1])box(mail,side*.2,.08,.069,.51,.047,.02,blue,true).rotation.z=side*.6;
+box(mail,0,0,0,.95,.68,.12,ink,true);
+box(mail,0,0,.023,.88,.6,.12,cream,true);
+for(const side of [-1,1])box(mail,side*.2,.08,.092,.51,.047,.02,blue,true).rotation.z=side*.6;
 const glow=new T.PointLight(0x64fff5,2.2,3);
 mail.add(glow);
 let spin=.36,tilt=.49,grab=null,visible=true;
@@ -189,16 +282,18 @@ function render(time){
   if(!paused)progress=(progress+Math.min((time-last)/4000,.025))%4;
   draw=false;last=time;
   const i=Math.floor(progress),t=progress-i;
-  const smooth=t*t*(3-2*t),phase=progress*Math.PI*2;
-  car.position.x=[-2.4,-2.4+4.8*smooth,2.4,2.4-4.8*smooth][i];
-  car.rotation.y=i===3?Math.PI:0;
+  const smooth=ease(i===2?clamp(t*2):t),phase=progress*Math.PI*2;
+  drive(progress);
+  gulls.position.y=4.3+.09*Math.sin(phase);
+  gulls.position.x=-.6+.55*Math.sin(phase*.25);
+  beacon.rotation.y=-.6+phase*.5;
   ferry.position.y=.12+Math.sin(phase)*.07;ferry.rotation.z=Math.sin(phase)*.038;
   ferry.position.x=.94+Math.sin(phase/4)*.73;
   ripples.position.x=Math.cos(phase)*.09;
   camera.position.set(24*Math.sin(spin)*Math.cos(tilt),2+24*Math.sin(tilt),24*Math.cos(spin)*Math.cos(tilt));
   camera.lookAt(0,1.77,0);
   mail.position.copy(routes[i].getPoint(smooth));mail.quaternion.copy(camera.quaternion);
-  dots.forEach((line,j)=>line.forEach(dot=>{dot.visible=i===j&&j!==1;}));
+  dots.forEach((line,j)=>line.forEach(dot=>{dot.visible=i===j&&j!==1&&!(i===2&&t>.5);}));
   if(readout.textContent!==labels[i])readout.textContent=labels[i];
   renderer.render(world,camera);
   if(!panel.classList.contains('live'))panel.classList.add('live');
