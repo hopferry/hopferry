@@ -165,6 +165,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect([settings.background, settings.autostart], [true, true]);
     expect(find.text('Keep helping when HopFerry is closed?'), findsNothing);
+    expect(find.text('Reach friends further away'), findsOneWidget);
+    await picture('internet');
+    await tester.tap(find.text('Turn on'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect([settings.internet, settings.internetAsked], [true, true]);
+    expect(calls.last.method, 'watch');
+    expect(calls.last.arguments, {'on': true});
+    expect(find.text('Reach friends further away'), findsNothing);
     await tester.tap(find.text('Add a friend'));
     await tester.pump();
     await tester.tap(find.text('Create an invitation'));
@@ -188,7 +196,7 @@ void main() {
     await tester.tap(find.text('Later'));
     await tester.pump();
     expect(find.text('A new HopFerry is ready'), findsNothing);
-    tester.view.physicalSize = const Size(390, 1500);
+    tester.view.physicalSize = const Size(390, 1800);
     await tester.tap(find.text('Settings'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Get HopFerry 9.0.0'), findsOneWidget);
@@ -196,6 +204,10 @@ void main() {
     await tester.tap(find.text('Keep helping when closed'));
     await tester.pump(const Duration(milliseconds: 400));
     expect([settings.background, settings.autostart], [false, false]);
+    await tester.tap(find.text('Reach friends further away'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(settings.internet, isFalse);
+    expect(calls.last.arguments, {'on': false});
     expect(tester.takeException(), isNull);
   });
 }

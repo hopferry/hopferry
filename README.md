@@ -15,6 +15,9 @@
   <img src="https://hopferry.github.io/hopferry/fjord.webp" width="100%" alt="A ferry crosses the inlet between two villages at sunset">
 </div>
 
+> [!WARNING]
+> **Few people use HopFerry yet.** Messages may not travel far, may take days, and **may never arrive**. You may also miss messages sent to you. It works best when you and your friends run it and meet often.
+
 ## One message, many small journeys
 
 Imagine you’re at the lake and your friend is back in town. Your phone has no internet. A passenger’s phone picks up your encrypted message, carries it down the road and passes it to a nearby computer. Later, your friend walks past and receives it.

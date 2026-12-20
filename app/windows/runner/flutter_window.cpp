@@ -1,7 +1,14 @@
+// Must come before windows.h, which would pull in an older version.
+#include <winsock2.h>
+
 #include "flutter_window.h"
 
 #include <flutter/standard_method_codec.h>
+#include <ws2ipdef.h>
+#include <iphlpapi.h>
+#include <netlistmgr.h>
 #include <shellapi.h>
+#include <wrl/client.h>
 
 #include <optional>
 #include <string>
@@ -14,6 +21,7 @@ namespace {
 constexpr UINT kIconMessage = WM_APP + 1;
 constexpr UINT kExitMessage = WM_APP + 2;
 constexpr UINT_PTR kExitTimer = 4275;
+constexpr UINT_PTR kNetworkTimer = 4276;
 constexpr UINT kMenuOpen = 1;
 constexpr UINT kMenuQuit = 2;
 constexpr wchar_t kName[] = L"HopFerry";
@@ -69,6 +77,39 @@ bool SetAutostart(bool enabled) {
       ::RegGetValueW(HKEY_CURRENT_USER, kApprovedKey, kName, RRF_RT_REG_BINARY,
                      nullptr, approved, &size);
   return status != ERROR_SUCCESS || (approved[0] & 1) == 0;
+}
+
+// True for working internet that Windows doesn't class as metered, reached
+// through Wi-Fi or a cable and not a mobile broadband adapter.
+bool HomeInternet() {
+  Microsoft::WRL::ComPtr<INetworkListManager> manager;
+  if (FAILED(::CoCreateInstance(__uuidof(NetworkListManager), nullptr,
+                                CLSCTX_ALL, IID_PPV_ARGS(&manager)))) {
+    return false;
+  }
+  VARIANT_BOOL internet = VARIANT_FALSE;
+  if (FAILED(manager->get_IsConnectedToInternet(&internet)) ||
+      internet == VARIANT_FALSE) {
+    return false;
+  }
+  Microsoft::WRL::ComPtr<INetworkCostManager> costs;
+  DWORD cost = NLM_CONNECTION_COST_UNKNOWN;
+  if (FAILED(manager.As(&costs)) || FAILED(costs->GetCost(&cost, nullptr)) ||
+      (cost & NLM_CONNECTION_COST_UNRESTRICTED) == 0) {
+    return false;
+  }
+  sockaddr_in somewhere{};
+  somewhere.sin_family = AF_INET;
+  somewhere.sin_addr.s_addr = 0x08080808;  // Only looked up, never contacted.
+  DWORD index = 0;
+  if (::GetBestInterfaceEx(reinterpret_cast<sockaddr*>(&somewhere), &index) !=
+      NO_ERROR) {
+    return false;
+  }
+  MIB_IF_ROW2 row{};
+  row.InterfaceIndex = index;
+  return ::GetIfEntry2(&row) == NO_ERROR && row.Type != IF_TYPE_WWANPP &&
+         row.Type != IF_TYPE_WWANPP2;
 }
 
 }  // namespace
@@ -163,6 +204,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       return 0;
     case WM_TIMER:
+      if (wparam == kNetworkTimer) {
+        ReportNetwork();
+        return 0;
+      }
       if (wparam != kExitTimer) {
         break;
       }
@@ -208,6 +253,13 @@ void FlutterWindow::HandleCall(
   if (method == "mode") {
     done = SetMode(Flag(call.arguments(), "background"),
                    Flag(call.arguments(), "autostart"));
+  } else if (method == "watch") {
+    if (Flag(call.arguments(), "on")) {
+      ::SetTimer(GetHandle(), kNetworkTimer, 5000, nullptr);
+      ReportNetwork();
+    } else {
+      ::KillTimer(GetHandle(), kNetworkTimer);
+    }
   } else if (method == "explain") {
     Balloon(L"HopFerry is still helping",
             L"It carries messages from here. Right-click the icon to quit.");
@@ -247,6 +299,13 @@ bool FlutterWindow::SetMode(bool background, bool autostart) {
     }
   }
   return SetAutostart(background && autostart);
+}
+
+void FlutterWindow::ReportNetwork() {
+  if (channel_) {
+    channel_->InvokeMethod(
+        "network", std::make_unique<flutter::EncodableValue>(HomeInternet()));
+  }
 }
 
 void FlutterWindow::Reveal() {

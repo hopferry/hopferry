@@ -41,6 +41,7 @@ class FlutterWindow : public Win32Window {
   void AddIcon();
   void RemoveIcon();
   void Balloon(const wchar_t* title, const wchar_t* text);
+  void ReportNetwork();
 
   bool hidden_;
   bool background_ = false;

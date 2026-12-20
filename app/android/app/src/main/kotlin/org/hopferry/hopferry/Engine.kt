@@ -55,6 +55,12 @@ object Engine {
                 Choices(app).save(background, call.argument<Boolean>("autostart") == true)
                 result.success(!background || RelayService.start(app))
             }
+            "watch" -> {
+                Internet.watch(app, call.argument<Boolean>("on") == true) {
+                    channel?.invokeMethod("network", it)
+                }
+                result.success(true)
+            }
             "askNotify" -> {
                 screen?.let(Notices::ask)
                 result.success(true)
@@ -104,6 +110,7 @@ object Engine {
         }
         quitting = null
         app.stopService(Intent(app, RelayService::class.java))
+        Internet.watch(app, false) {}
         channel?.setMethodCallHandler(null)
         channel = null
         engine?.destroy()

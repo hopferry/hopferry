@@ -6,8 +6,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'core.dart' show Json;
+import 'relays.dart';
+
 // Matches pubspec.yaml. A test keeps the two in step.
-const version = '0.2.0';
+const version = '0.3.0';
 const deviceChannel = MethodChannel('hopferry/device');
 
 /// Asks the Android or Windows side to do something. False when it can't.
@@ -36,7 +39,7 @@ bool newer(String candidate, String current) {
   return false;
 }
 
-// The only time HopFerry uses the internet. It sends nothing about the person.
+// Sends nothing about the person. Relays are the only other internet use.
 Future<String?> fetchLatest() async {
   const wait = Duration(seconds: 10);
   final client = HttpClient()
@@ -74,6 +77,9 @@ class Settings extends ChangeNotifier {
 
   bool asked = false, background = false, autostart = false, updates = true;
   bool explained = false;
+  bool internet = false, internetAsked = false;
+  Relays? _relays;
+  Json _progress = {};
 
   /// False when the system won't honour the background or autostart choice.
   bool ready = true;
@@ -98,6 +104,11 @@ class Settings extends ChangeNotifier {
       autostart = background && v['autostart'] == true;
       updates = v['updates'] != false;
       explained = v['explained'] == true;
+      internet = v['internet'] == true;
+      internetAsked = v['internetAsked'] == true;
+      if (v['relays'] is Json) {
+        _progress = v['relays'];
+      }
       latest = '${v['latest'] ?? ''}';
       skipped = '${v['skipped'] ?? ''}';
       final at = v['checked'];
@@ -119,6 +130,9 @@ class Settings extends ChangeNotifier {
                 'autostart': autostart,
                 'updates': updates,
                 'explained': explained,
+                'internet': internet,
+                'internetAsked': internetAsked,
+                'relays': _progress,
                 'latest': latest,
                 'skipped': skipped,
                 'checked': checked.millisecondsSinceEpoch,
@@ -159,6 +173,48 @@ class Settings extends ChangeNotifier {
     if (on) {
       check();
     }
+  }
+
+  /// Hands the relays what they knew before the restart, then keeps a note
+  /// of their progress so it isn't fetched again.
+  void attach(Relays relays) {
+    _relays = relays;
+    try {
+      relays.synced = {
+        for (final e in ((_progress['synced'] ?? {}) as Map).entries)
+          e.key as String: (e.value as List).cast<int>().toList()
+      };
+      relays.day = _progress['day'] ?? 0;
+      relays.bytes = _progress['bytes'] ?? 0;
+      relays.reached = _progress['reached'] ?? 0;
+    } catch (_) {
+      relays.synced = {};
+    }
+    relays.enabled = internet;
+    device('watch', {'on': internet});
+    Timer.periodic(const Duration(minutes: 1), (_) => note());
+  }
+
+  void note() {
+    final relays = _relays;
+    if (relays == null || !internet) {
+      return;
+    }
+    _progress = {
+      'synced': relays.synced,
+      'day': relays.day,
+      'bytes': relays.bytes,
+      'reached': relays.reached,
+    };
+    _save();
+  }
+
+  void allowInternet(bool on) {
+    internetAsked = true;
+    internet = on;
+    _relays?.enabled = on;
+    _save();
+    device('watch', {'on': on});
   }
 
   void hidden() {

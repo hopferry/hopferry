@@ -60,7 +60,7 @@ jobs:
           }
           $data = Get-ChildItem $env:APPDATA -Recurse -Filter ferry.v1 | Select-Object -First 1
           if (!$data) { throw 'No saved data folder' }
-          $choices = @{ asked = $true; background = $true; autostart = $true; updates = $true } | ConvertTo-Json
+          $choices = @{ asked = $true; background = $true; autostart = $true; updates = $true; internet = $true; internetAsked = $true } | ConvertTo-Json
           [IO.File]::WriteAllText((Join-Path $data.DirectoryName 'settings.json'), $choices)
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           # Started from elsewhere, as Windows does at sign-in.
@@ -82,6 +82,12 @@ jobs:
             $saved = Get-Content (Join-Path $data.DirectoryName 'settings.json') | ConvertFrom-Json
             if (!$saved.explained) { throw 'The first close was not explained' }
             if ($saved.latest) { Write-Host "Published version seen: $($saved.latest)" } else { throw 'The update check got no answer' }
+            # Progress is noted once a minute.
+            for ($i = 0; $i -lt 100 -and !$saved.relays.reached; $i++) {
+              Start-Sleep -Seconds 1
+              $saved = Get-Content (Join-Path $data.DirectoryName 'settings.json') | ConvertFrom-Json
+            }
+            if ($saved.relays.reached) { Write-Host "OK: reached a relay, $($saved.relays.bytes) bytes used" } else { throw 'No relay was reached' }
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }

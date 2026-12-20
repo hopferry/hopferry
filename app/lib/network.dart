@@ -1,42 +1,19 @@
 import 'dart:async';
 import 'radio.dart';
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'core.dart';
+import 'relays.dart';
 import 'settings.dart' show device;
 
-typedef Json = Map<String, dynamic>;
-final _lib = DynamicLibrary.open(
-  Platform.isWindows ? 'hopferry.dll' : 'libhopferry.so',
-);
-final _call = _lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>),
-    Pointer<Utf8> Function(Pointer<Utf8>)>('hf_call');
-final _free = _lib
-    .lookupFunction<Void Function(Pointer<Utf8>), void Function(Pointer<Utf8>)>(
-  'hf_free',
-);
-dynamic invoke(Json request) {
-  final input = jsonEncode(request).toNativeUtf8();
-  final output = _call(input);
-  try {
-    final result = jsonDecode(output.toDartString());
-    if (result is Map && result['error'] != null) {
-      throw FormatException(result['error']);
-    }
-    return result;
-  } finally {
-    malloc.free(input);
-    _free(output);
-  }
-}
+export 'core.dart' show Json, invoke;
 
 class Ferry extends ChangeNotifier {
   Json view = {};
@@ -52,6 +29,7 @@ class Ferry extends ChangeNotifier {
   bool burstSent = false;
   int? _arrived;
   late final radio = Radio(batch, encounter);
+  late final relays = Relays(core: invoke, arrived: () => dirty = true);
   List<Json> batch() => (invoke({'op': 'batch'}) as List).cast<Json>();
   void encounter(String peer, Json? packet) {
     if (peers.length < 128 || peers.containsKey(peer)) {
@@ -122,6 +100,7 @@ class Ferry extends ChangeNotifier {
 
   // Keeps the last second of arrivals when HopFerry is about to stop.
   void finish() {
+    relays.close();
     if (dirty) {
       persist();
     }
@@ -142,6 +121,7 @@ class Ferry extends ChangeNotifier {
   void act(String op, [String arg = '', String? text]) {
     view = invoke({'op': op, 'arg': arg, 'text': text});
     persist();
+    relays.poke();
     if (op == 'name' && socket == null) {
       connect();
     }
@@ -197,6 +177,7 @@ class Ferry extends ChangeNotifier {
     pulse ??= Timer.periodic(const Duration(seconds: 1), (timer) {
       received = 0;
       burstSent = false;
+      relays.tick().ignore();
       peers.removeWhere(
         (_, at) => DateTime.now().difference(at).inSeconds > 12,
       );

@@ -74,6 +74,29 @@ def root():
     adb("wait-for-device")
 
 
+def relay_connections():
+    # Secure web connections that belong to the app and are fully open.
+    uid = re.search(r"uid:(\d+)", sh(f"pm list packages -U {APP}"))[1]
+    count = 0
+    for line in (sh("cat /proc/net/tcp") + sh("cat /proc/net/tcp6", check=False)).splitlines():
+        part = line.split()
+        if len(part) > 7 and part[7] == uid and part[3] == "01" and part[2].endswith(":01BB"):
+            count += 1
+    return count
+
+
+def mobile_data():
+    return any("Transports: CELLULAR" in line and "VALIDATED" in line and "CONNECTED" in line
+               for line in sh("dumpsys connectivity").splitlines() if "NetworkAgentInfo" in line)
+
+
+def metered(wifi, value):
+    # The command reports failure even when it works, so read the setting back.
+    sh(f"cmd netpolicy set metered-network '{wifi}' {value}", check=False)
+    until(f"Wi-Fi marked metered={value}",
+          lambda: f"{wifi};{value}" in sh("cmd netpolicy list wifi-networks"), 10)
+
+
 def crash_free():
     log = adb("logcat", "-d", "-b", "main,crash")
     bad = [x for x in log.splitlines() if "FATAL EXCEPTION" in x or "Fatal signal" in x
@@ -89,6 +112,23 @@ def main():
     until("helping while open", helping)
     picture("1-open")
     first = pid()
+
+    until("connected to relays over Wi-Fi", lambda: relay_connections() >= 2, 90)
+    # Android's own name for the saved network, which can include its type.
+    listed = sh("cmd netpolicy list wifi-networks", check=False)
+    wifi = listed.strip().splitlines()[0].rsplit(";", 1)[0].strip()
+    metered(wifi, "true")
+    until("metered Wi-Fi closes every relay", lambda: relay_connections() == 0, 30)
+    metered(wifi, "false")
+    until("ordinary Wi-Fi connects again", lambda: relay_connections() >= 2, 90)
+    sh("svc data enable")
+    sh("svc wifi disable")
+    until("leaving Wi-Fi closes every relay", lambda: relay_connections() == 0, 30)
+    until("the phone has working mobile data", mobile_data, 90)
+    stays("mobile data is never used", lambda: relay_connections() == 0, 40)
+    sh("svc wifi enable")
+    until("back on Wi-Fi", lambda: relay_connections() >= 2, 120)
+    crash_free()
 
     sh(f"am stack remove {task()}")
     until("the app was swiped away", lambda: not task())

@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'harbour.dart';
 import 'network.dart';
+import 'relays.dart';
 import 'settings.dart';
 
 void main() async {
@@ -16,8 +17,11 @@ void main() async {
   deviceChannel.setMethodCallHandler((call) async {
     if (call.method == 'hidden') {
       settings.hidden();
+    } else if (call.method == 'network') {
+      ferry.relays.online = call.arguments == true;
     } else if (call.method == 'quit') {
       try {
+        settings.note();
         ferry.finish();
       } finally {
         device('exit');
@@ -25,6 +29,7 @@ void main() async {
     }
   });
   await settings.apply();
+  settings.attach(ferry.relays);
   await board(ferry, settings);
   settings.watch();
 }
@@ -232,7 +237,7 @@ class _HomeState extends State<Home> {
         }),
         gap,
         const Text(
-          'Allow Bluetooth to meet nearby devices, even without Wi-Fi. You choose whether HopFerry keeps helping after you close it.',
+          'Allow Bluetooth to meet nearby devices, even without Wi-Fi. You choose whether HopFerry keeps helping after you close it.\n\nHopFerry is new and few people use it yet, so messages may travel slowly or not arrive.',
           textAlign: TextAlign.center,
         ),
       ]);
@@ -250,7 +255,10 @@ class _HomeState extends State<Home> {
       );
   List messages(Json f) =>
       (data['messages'] as List).where((m) => m['friend'] == f['id']).toList();
-  bool get offline => net.socket == null && !net.radio.scanning;
+  bool get offline =>
+      net.socket == null &&
+      !net.radio.scanning &&
+      net.relays.state != RelayState.on;
   String get nearby => offline
       ? 'Looking for a connection'
       : net.peers.isEmpty
@@ -268,7 +276,8 @@ class _HomeState extends State<Home> {
               ? 'Tap to reconnect'
               : "Helping on ${[
                   if (net.radio.scanning) 'Bluetooth',
-                  if (net.socket != null) 'Wi-Fi'
+                  if (net.socket != null) 'Wi-Fi',
+                  if (net.relays.state == RelayState.on) 'internet'
                 ].join(' & ')}",
         ),
         trailing: const Icon(Icons.chevron_right),
@@ -345,6 +354,38 @@ class _HomeState extends State<Home> {
           ),
         ),
       ]);
+  String get dataPromise => Platform.isAndroid
+      ? 'Never uses this phone’s mobile data.'
+      : 'Wi-Fi or cable only. Windows can mistake a phone hotspot for Wi-Fi.';
+  Widget internetCard() => card([
+        const Text('Reach friends further away', style: strong),
+        const SizedBox(height: 6),
+        const Text(
+            'Recommended. With Wi-Fi internet, HopFerry can also pass sealed messages through public relays. A message can then go online as soon as anyone carrying it reaches Wi-Fi.'),
+        const SizedBox(height: 10),
+        Text(dataPromise, style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        const Text(
+            'Relays are run by other people. They can’t read messages. They can see your internet address and when you connect.'),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerRight,
+          child: choices('Not now', () => settings.allowInternet(false),
+              'Turn on', () => settings.allowInternet(true)),
+        ),
+      ]);
+  String get internetStatus => switch (net.relays.state) {
+        RelayState.off => 'Off',
+        RelayState.waiting => Platform.isAndroid
+            ? 'Waiting for Wi-Fi'
+            : 'Waiting for Wi-Fi or a cable',
+        RelayState.hotspot => 'Paused. This looks like a phone hotspot',
+        RelayState.limit => 'Daily limit reached. Continues tomorrow',
+        RelayState.connecting => 'Connecting…',
+        RelayState.blocked => 'This network blocks relays',
+        RelayState.on =>
+          'Internet helping • ${(net.relays.bytes / 1e6).toStringAsFixed(1)} MB today',
+      };
   Widget directory() => ListView(
         padding: const EdgeInsets.all(22),
         children: [
@@ -362,7 +403,9 @@ class _HomeState extends State<Home> {
           if (settings.showUpdate)
             updateCard()
           else if (!settings.asked)
-            helpCard(),
+            helpCard()
+          else if (!settings.internetAsked)
+            internetCard(),
           status(),
           gap,
           if (friends.isEmpty) ...[
@@ -473,6 +516,12 @@ class _HomeState extends State<Home> {
         gap,
         const Text(
           'Keep both apps open. Share this code privately with one person only. It expires in an hour.',
+        ),
+        gap,
+        Text(
+          settings.internet
+              ? 'Your friend can be anywhere if you both use HopFerry with Wi-Fi internet.'
+              : 'Stay near each other, or turn on Wi-Fi internet in Settings to pair from anywhere.',
         ),
         gap,
         Center(
@@ -651,6 +700,8 @@ class _HomeState extends State<Home> {
                   ? 'Bluetooth • Looking only'
                   : 'Bluetooth • Unavailable'),
           gap,
+          Text('Internet • $internetStatus'),
+          gap,
           Text('Items waiting to travel: ${data["pending"]}'),
           const Text('Includes invitations and delivery confirmations.'),
         ])
@@ -667,7 +718,7 @@ class _HomeState extends State<Home> {
           const Text('Helping others', style: strong),
           gap,
           const Text(
-            'Always on while HopFerry is running. Messages travel over Bluetooth or local Wi-Fi and expire after seven days.',
+            'Always on while HopFerry is running. Messages travel over Bluetooth, local Wi-Fi and, if you allow it, the internet. They expire after seven days.',
           ),
           toggle(
             'Keep helping when closed',
@@ -692,6 +743,26 @@ class _HomeState extends State<Home> {
                   : 'Windows has turned this off. Switch HopFerry on in Task Manager, under Startup apps.',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
+          gap,
+          const Divider(),
+          gap,
+          const Text('Wi-Fi internet', style: strong),
+          toggle(
+            'Reach friends further away',
+            'Passes sealed messages through public relays. $dataPromise',
+            settings.internet,
+            settings.allowInternet,
+          ),
+          if (settings.internet) ...[
+            Text(internetStatus,
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            Platform.isAndroid
+                ? 'Relays can’t read messages, but can see your internet address and when you connect. Uses up to 25 MB a day.'
+                : 'Relays can’t read messages, but can see your internet address and when you connect. Uses up to 25 MB a day. If you use a phone hotspot, mark it as metered in Windows Settings to keep HopFerry off it.',
+          ),
           gap,
           const Divider(),
           gap,
