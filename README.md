@@ -2,7 +2,7 @@
   <img src="https://hopferry.github.io/hopferry/avatar.png" width="88" alt="White ferry with an orange flag">
   <h1>HopFerry</h1>
   <p><strong>Out of signal. Still in touch.</strong></p>
-  <p>Offline, end-to-end encrypted text messaging for Android and Windows.</p>
+  <p>Offline-first, end-to-end encrypted text messaging for Android and Windows.</p>
   <p>
     <a href="https://hopferry.github.io/hopferry/">Website</a> &nbsp; · &nbsp;
     <a href="https://github.com/hopferry/hopferry/releases">Downloads</a> &nbsp; · &nbsp;
@@ -22,7 +22,7 @@
 
 Imagine you’re at the lake and your friend is back in town. Your phone has no internet. A passenger’s phone picks up your encrypted message, carries it down the road and passes it to a nearby computer. Later, your friend walks past and receives it.
 
-Every connected HopFerry device helps automatically over **Bluetooth or local Wi-Fi**. There’s no central server, phone number or account to set up. The people carrying the message don’t need to be your contacts.
+Every connected HopFerry device helps automatically over **Bluetooth or local Wi-Fi**. If you allow it, sealed messages can also cross the internet through [public relays](PROTOCOL.md#public-relays) when a device has Wi-Fi. There’s no HopFerry server, phone number or account to set up. The people carrying the message don’t need to be your contacts.
 
 > [!IMPORTANT]
 > **Early preview for testing.** Use non-sensitive messages. The protocol has not had an independent security review. Delivery depends on real encounters and can fail. Never rely on HopFerry for emergencies.
@@ -31,23 +31,23 @@ Every connected HopFerry device helps automatically over **Bluetooth or local Wi
 
 | Device | [Get the preview](https://github.com/hopferry/hopferry/releases) | Open it |
 | --- | --- | --- |
-| Android 12+ · ARM64 | [**HopFerry-Android-arm64.apk**](https://github.com/hopferry/hopferry/releases/download/v0.2.0-preview.1/HopFerry-Android-arm64.apk) | Open the APK on your phone. |
-| Windows 11 · x64 | [**HopFerry-Windows-x64.zip**](https://github.com/hopferry/hopferry/releases/download/v0.2.0-preview.1/HopFerry-Windows-x64.zip) | Extract the entire folder, then open `hopferry.exe`. |
+| Android 12+ · ARM64 | [**HopFerry-Android-arm64.apk**](https://github.com/hopferry/hopferry/releases/download/v0.3.0-preview.1/HopFerry-Android-arm64.apk) | Open the APK on your phone. |
+| Windows 11 · x64 | [**HopFerry-Windows-x64.zip**](https://github.com/hopferry/hopferry/releases/download/v0.3.0-preview.1/HopFerry-Windows-x64.zip) | Extract the entire folder, then open `hopferry.exe`. |
 
-Check each download against the [SHA-256 file](https://github.com/hopferry/hopferry/releases/download/v0.2.0-preview.1/SHA256SUMS.txt). The Windows app is unsigned and Windows may display a SmartScreen warning.
+Check each download against the [SHA-256 file](https://github.com/hopferry/hopferry/releases/download/v0.3.0-preview.1/SHA256SUMS.txt). The Windows app is unsigned and Windows may display a SmartScreen warning.
 
 <img align="right" src="https://raw.githubusercontent.com/hopferry/hopferry/main/preview.png" width="192" alt="Welcome screen showing a little ferry on the water">
 
 ### Meet your first friend
 
 1. **Join on two devices.** Choose a name, allow nearby device access and decide whether HopFerry keeps helping after you close it. Everyone helps carry private messages while it runs.
-2. **Invite someone.** Choose **Add a friend**. One person creates a single-use invitation and shares it privately. The other scans it on Android or enters the code. Invitations expire in one hour.
+2. **Invite someone.** Choose **Add a friend**. One person creates a single-use invitation and shares it privately. The other scans it on Android or enters the code. You can be anywhere if you both turn on Wi-Fi internet. Invitations expire in one hour.
 3. **Check both IDs.** Compare the ID shown for your friend with the one in their Settings. Both people confirm before sending.
 4. **Say hello.** A delivery confirmation has to travel back to you. No receipt yet? Your message might already have arrived.
 
 ### Try the three-device test
 
-Move the two friends onto different networks and out of Bluetooth range. Bring a third device running HopFerry near the sender, then near the recipient. Take it back again to carry the receipt. The helper should never see a chat appear.
+Turn off **Reach friends further away** in Settings on all three. Move the two friends onto different networks and out of Bluetooth range. Bring a third device running HopFerry near the sender, then near the recipient. Take it back again to carry the receipt. The helper should never see a chat appear.
 
 <br clear="right">
 
@@ -55,7 +55,7 @@ Move the two friends onto different networks and out of Bluetooth range. Bring a
 
 | Component | Role |
 | --- | --- |
-| [Flutter app](app/lib) | Chats, invitations, local Wi-Fi discovery and short Bluetooth exchanges |
+| [Flutter app](app/lib) | Chats, invitations, local Wi-Fi discovery, short Bluetooth exchanges and public relays |
 | [Rust core](core/src/lib.rs) | Device identities, pairing, encrypted storage, forwarding and delivery confirmations |
 | [Protocol notes](PROTOCOL.md) | Queue limits, expiry, privacy trade-offs and device tests |
 | [GitHub Actions](.github/workflows/check.yml) | Automated checks and Android and Windows builds |
@@ -79,6 +79,12 @@ HopFerry’s original code is available under the [Apache License 2.0](LICENSE).
 - [x] Encrypted text, local history and delivery confirmations
 - [x] Automatic forwarding over nearby Bluetooth and local Wi-Fi connections
 - [x] Simulated house → car → house → car handoff and interrupted-transfer tests
+
+### New in 0.3.0
+
+- [x] Optional Wi-Fi internet through public relays, so a message can go online once a carrier reaches Wi-Fi
+- [x] Pairing from anywhere when both friends turn it on
+- [x] Mobile data and metered connections left alone, with a daily limit
 
 ### New in 0.2.0
 

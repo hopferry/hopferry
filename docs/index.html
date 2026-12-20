@@ -26,6 +26,7 @@
 <p>Send private messages without internet. Nearby phones and computers help carry them to your friends.</p>
 <div class="ctas"><a class="btn" href="#download">Get HopFerry <span>↓</span></a>
 <a href="#journey">How it works ↘</a></div>
+<p class="note"><b>Few people use HopFerry yet.</b> Messages may travel slowly or never arrive, and you may miss some sent to you.</p>
 <p class="systems">Android 12+ &nbsp; / &nbsp; Windows 11 &nbsp; · &nbsp; No account needed</p>
 </div>
 <div class="model">
@@ -78,17 +79,19 @@
 <h2>Bring a friend.</h2>
 <p>Install HopFerry on two devices. Share a one-time code privately and confirm each other’s ID to start chatting.</p>
 <div class="downloads">
-<a class="btn" href="https://github.com/hopferry/hopferry/releases/download/v0.2.0-preview.1/HopFerry-Android-arm64.apk" id="android">Android <small>12+ · ARM64 APK</small>↓</a>
-<a class="btn" href="https://github.com/hopferry/hopferry/releases/download/v0.2.0-preview.1/HopFerry-Windows-x64.zip" id="windows">Windows <small>11 · x64 ZIP</small>↓</a>
+<a class="btn" href="https://github.com/hopferry/hopferry/releases/download/v0.3.0-preview.1/HopFerry-Android-arm64.apk" id="android">Android <small>12+ · ARM64 APK</small>↓</a>
+<a class="btn" href="https://github.com/hopferry/hopferry/releases/download/v0.3.0-preview.1/HopFerry-Windows-x64.zip" id="windows">Windows <small>11 · x64 ZIP</small>↓</a>
 </div>
-<p class="note">Preview 0.2.0 · <a href="https://github.com/hopferry/hopferry/releases/download/v0.2.0-preview.1/SHA256SUMS.txt"><u>Check file hashes</u></a><br>Use test messages only. The Windows app is unsigned and may trigger a SmartScreen warning.</p>
+<p class="note">Preview 0.3.0 · <a href="https://github.com/hopferry/hopferry/releases/download/v0.3.0-preview.1/SHA256SUMS.txt"><u>Check file hashes</u></a><br>Use test messages only. The Windows app is unsigned and may trigger a SmartScreen warning.</p>
 </section>
 <section id="questions">
 <h2>Good to know.</h2>
-<details><summary>Does it really work offline?</summary><p>Yes. Once installed, HopFerry can exchange messages over Bluetooth or a shared Wi-Fi network without internet. Allow nearby device access. Some networks block local traffic. The only internet request is an optional check for new versions.</p></details>
+<details><summary>Does it really work offline?</summary><p>Yes. Once installed, HopFerry can exchange messages over Bluetooth or a shared Wi-Fi network without internet. Allow nearby device access. Some networks block local traffic. By itself, HopFerry only uses the internet to check for new versions, which you can turn off.</p></details>
+<details><summary>Can it use the internet too?</summary><p>Yes, if you turn it on. On Wi-Fi, HopFerry can leave sealed messages on public relays, where your friend’s app collects them. An offline message can go online once someone carrying it reaches Wi-Fi. Android never uses the phone’s mobile data. Windows can mistake a phone hotspot for ordinary Wi-Fi, so mark hotspots as metered.</p></details>
+<details><summary>Who runs the relays?</summary><p>Other people and companies, with no connection to HopFerry. They can’t read messages or names. They can see your internet address, when you connect and the size of packets. They may delay, refuse or delete messages.</p></details>
 <details><summary>What does my device do for others?</summary><p>Everyone helps automatically. Your device stores encrypted messages and passes them to other devices it meets. This uses storage and battery. After you close the app it stops, unless you choose to keep helping in the background.</p></details>
 <details><summary>Who can read my messages?</summary><p>Messages are encrypted end to end. Helpers can see details like packet size and timing. The protocol has not had an independent security review, so please avoid sensitive conversations.</p></details>
-<details><summary>How far can a message travel?</summary><p>A message can cross many short connections as people move. There’s no fixed distance or guaranteed delivery time. Undelivered packets expire after seven days. Never rely on HopFerry for emergencies.</p></details>
+<details><summary>How far can a message travel?</summary><p>A message can cross many short connections as people move. Few people use HopFerry yet, so many messages may not get far or arrive at all. There’s no fixed distance or guaranteed delivery time. Undelivered packets expire after seven days. Never rely on HopFerry for emergencies.</p></details>
 <details><summary>How do I install the preview?</summary><p>On Android, open the APK from the official release. On Windows, extract the entire ZIP and open hopferry.exe inside it. Keep the other files alongside it. Verify the checksums on the <a href="https://github.com/hopferry/hopferry/releases">release page</a> before installing.</p></details>
 </section>
 </main>
