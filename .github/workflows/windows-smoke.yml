@@ -85,7 +85,7 @@ jobs:
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
-  relays:
+  joined:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -99,25 +99,55 @@ jobs:
       - name: Build the same app, joined with an invented name
         run: flutter build windows -t test/smoke_main.dart
         working-directory: app
-      - name: Confirm Windows reports home internet and relays are reached
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Joined-test-app
+          path: app/build/windows/x64/runner/Release
+          retention-days: 1
+  relays:
+    needs: joined
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows Server can't tell whether a connection is metered. Windows 11 can.
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Joined-test-app
+          path: joined
+      - name: Confirm relays are reached, and left alone on a metered connection
         run: |
-          $app = Start-Process (Resolve-Path app/build/windows/x64/runner/Release/hopferry.exe).Path -PassThru
-          try {
-            for ($i = 0; $i -lt 150; $i++) {
-              Start-Sleep -Seconds 1
+          $app = Start-Process (Resolve-Path joined/hopferry.exe).Path -PassThru
+          function Open { @(Get-NetTCPConnection -OwningProcess $app.Id -RemotePort 443 -State Established -ErrorAction SilentlyContinue).Count }
+          function Until($what, $test, $seconds = 90) {
+            for ($i = 0; $i -lt $seconds; $i++) {
               $app.Refresh()
               if ($app.HasExited) { throw "App exited with code $($app.ExitCode)" }
-              $file = Get-ChildItem $env:APPDATA -Recurse -Filter settings.json | Where-Object { $_.FullName -match 'hopferry' } | Select-Object -First 1
-              if (!$file) { continue }
-              $saved = Get-Content $file.FullName -Raw | ConvertFrom-Json
-              if ($saved.relays.reached) {
-                $open = @(Get-NetTCPConnection -OwningProcess $app.Id -RemotePort 443 -State Established -ErrorAction SilentlyContinue).Count
-                Write-Host "OK: reached relays, $open connections open, $($saved.relays.bytes) bytes used"
-                if ($open -lt 3) { throw 'Expected at least three relay connections' }
-                return
-              }
+              if (& $test) { Write-Host "OK: $what"; return }
+              Start-Sleep -Seconds 1
             }
-            throw 'No relay was reached'
+            throw "Failed: $what"
+          }
+          Write-Host (Get-CimInstance Win32_OperatingSystem).Caption
+          try {
+            Until 'at least three relays connected' { (Open) -ge 3 }
+            $service = Get-Service DusmSvc -ErrorAction SilentlyContinue
+            if (!$service) { Write-Host 'No metered connections on this Windows'; return }
+            $route = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+            $guid = (Get-NetAdapter -InterfaceIndex $route.InterfaceIndex).InterfaceGuid
+            $key = "SOFTWARE\Microsoft\DusmSvc\Profiles\$guid\*"
+            $reg = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($key)
+            $reg.SetValue('UserCost', 2, 'DWord')
+            Restart-Service DusmSvc -Force
+            Until 'a metered connection closes every relay' { (Open) -eq 0 } 60
+            for ($i = 0; $i -lt 20; $i++) { if ((Open) -ne 0) { throw 'A relay was used on a metered connection' }; Start-Sleep -Seconds 1 }
+            Write-Host 'OK: stays off a metered connection'
+            $reg.SetValue('UserCost', 0, 'DWord')
+            Restart-Service DusmSvc -Force
+            Until 'an ordinary connection brings relays back' { (Open) -ge 3 }
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }

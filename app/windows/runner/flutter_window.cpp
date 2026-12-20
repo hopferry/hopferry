@@ -94,9 +94,8 @@ bool HomeInternet() {
   }
   Microsoft::WRL::ComPtr<INetworkCostManager> costs;
   DWORD cost = NLM_CONNECTION_COST_UNKNOWN;
-  if (FAILED(manager.As(&costs)) || FAILED(costs->GetCost(&cost, nullptr)) ||
-      (cost & NLM_CONNECTION_COST_UNRESTRICTED) == 0) {
-    return false;
+  if (FAILED(manager.As(&costs)) || FAILED(costs->GetCost(&cost, nullptr))) {
+    cost = NLM_CONNECTION_COST_UNKNOWN;
   }
   sockaddr_in somewhere{};
   somewhere.sin_family = AF_INET;
@@ -108,8 +107,16 @@ bool HomeInternet() {
   }
   MIB_IF_ROW2 row{};
   row.InterfaceIndex = index;
-  return ::GetIfEntry2(&row) == NO_ERROR && row.Type != IF_TYPE_WWANPP &&
-         row.Type != IF_TYPE_WWANPP2;
+  if (::GetIfEntry2(&row) != NO_ERROR) {
+    return false;
+  }
+  // Some PCs run without the service that knows about metered connections.
+  // Trust only a cable there, because Wi-Fi could be a phone.
+  if (cost == NLM_CONNECTION_COST_UNKNOWN) {
+    return row.Type == IF_TYPE_ETHERNET_CSMACD;
+  }
+  return (cost & NLM_CONNECTION_COST_UNRESTRICTED) != 0 &&
+         row.Type != IF_TYPE_WWANPP && row.Type != IF_TYPE_WWANPP2;
 }
 
 }  // namespace
