@@ -82,12 +82,42 @@ jobs:
             $saved = Get-Content (Join-Path $data.DirectoryName 'settings.json') | ConvertFrom-Json
             if (!$saved.explained) { throw 'The first close was not explained' }
             if ($saved.latest) { Write-Host "Published version seen: $($saved.latest)" } else { throw 'The update check got no answer' }
-            # Progress is noted once a minute.
-            for ($i = 0; $i -lt 100 -and !$saved.relays.reached; $i++) {
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
+  relays:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          cache: true
+      - run: cargo build --release --locked
+        working-directory: core
+      - name: Build the same app, joined with an invented name
+        run: flutter build windows -t test/smoke_main.dart
+        working-directory: app
+      - name: Confirm Windows reports home internet and relays are reached
+        run: |
+          $app = Start-Process (Resolve-Path app/build/windows/x64/runner/Release/hopferry.exe).Path -PassThru
+          try {
+            for ($i = 0; $i -lt 150; $i++) {
               Start-Sleep -Seconds 1
-              $saved = Get-Content (Join-Path $data.DirectoryName 'settings.json') | ConvertFrom-Json
+              $app.Refresh()
+              if ($app.HasExited) { throw "App exited with code $($app.ExitCode)" }
+              $file = Get-ChildItem $env:APPDATA -Recurse -Filter settings.json | Where-Object { $_.FullName -match 'hopferry' } | Select-Object -First 1
+              if (!$file) { continue }
+              $saved = Get-Content $file.FullName -Raw | ConvertFrom-Json
+              if ($saved.relays.reached) {
+                $open = @(Get-NetTCPConnection -OwningProcess $app.Id -RemotePort 443 -State Established -ErrorAction SilentlyContinue).Count
+                Write-Host "OK: reached relays, $open connections open, $($saved.relays.bytes) bytes used"
+                if ($open -lt 3) { throw 'Expected at least three relay connections' }
+                return
+              }
             }
-            if ($saved.relays.reached) { Write-Host "OK: reached a relay, $($saved.relays.bytes) bytes used" } else { throw 'No relay was reached' }
+            throw 'No relay was reached'
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
