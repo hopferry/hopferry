@@ -79,6 +79,53 @@ fn lower_hex(s: &str) -> bool {
     s.bytes()
         .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
 }
+/// Signs what each release offers, in the release workflow only. BIP340.
+const RELEASE_KEY: &str = "76e1d42f8e1019e6c658bc607d3cd072a3e61e070525e94a3ae5b9f3bd768a41";
+/// Signed along with the description, so the signature means nothing else.
+const RELEASE_CONTEXT: &[u8] = b"HopFerry update 1\n";
+const DOWNLOADS: &str = "https://github.com/hopferry/hopferry/releases/download/";
+/// Checks a published update notice and returns one platform's download.
+/// Given a path, the file there must be exactly that download.
+fn release(v: &Value, key: &str) -> Result<Value> {
+    use k256::schnorr::{Signature, VerifyingKey};
+    let notice = &v["release"];
+    let signed = notice["signed"].as_str().ok_or("No signed update")?;
+    let sig = hex::decode(notice["sig"].as_str().unwrap_or("")).unwrap_or_default();
+    let digest = Sha256::digest([RELEASE_CONTEXT, signed.as_bytes()].concat());
+    let key = hex::decode(key).unwrap_or_default();
+    let valid = VerifyingKey::from_bytes(&key).ok().is_some_and(|k| {
+        Signature::try_from(sig.as_slice()).is_ok_and(|s| k.verify_raw(&digest, &s).is_ok())
+    });
+    if !valid {
+        return Err("This update isn't signed by HopFerry");
+    }
+    let about: Value = serde_json::from_str(signed).map_err(|_| "Unreadable update")?;
+    let file = &about["files"][v["platform"].as_str().unwrap_or("")];
+    let (version, url, sha256, size) = (
+        about["version"].as_str().unwrap_or(""),
+        file["url"].as_str().unwrap_or(""),
+        file["sha256"].as_str().unwrap_or(""),
+        file["size"].as_u64().unwrap_or(0),
+    );
+    // The outer copy is what older versions read. Both must agree.
+    if version.is_empty() || notice["version"] != version {
+        return Err("Unreadable update");
+    }
+    if !url.starts_with(DOWNLOADS) || sha256.len() != 64 || !lower_hex(sha256) {
+        return Err("No update for this device");
+    }
+    if !(1..=500_000_000).contains(&size) {
+        return Err("No update for this device");
+    }
+    if let Some(path) = v["path"].as_str() {
+        let mut hash = Sha256::new();
+        let read = std::fs::File::open(path).and_then(|mut f| std::io::copy(&mut f, &mut hash));
+        if read.ok() != Some(size) || hex::encode(hash.finalize()) != sha256 {
+            return Err("The download was damaged. Try again");
+        }
+    }
+    Ok(json!({"version":version,"url":url,"sha256":sha256,"size":size}))
+}
 #[derive(Serialize, Deserialize, Clone)]
 struct Packet {
     until: u64,
@@ -170,6 +217,10 @@ fn builder() -> snow::Builder<'static> {
     snow::Builder::new("Noise_XXpsk3_25519_ChaChaPoly_BLAKE2s".parse().unwrap())
 }
 impl Node {
+    fn friend(&self, id: &str) -> Result<usize> {
+        let found = self.data.friends.iter().position(|f| f.id == id);
+        found.ok_or("Unknown friend")
+    }
     fn enqueue(&mut self, k: &str, v: Value, until: u64) -> Result<String> {
         self.enqueue_as(k, v, until, label(k, now() / DAY))
     }
@@ -376,9 +427,14 @@ impl Node {
                     for m in &mut self.data.messages {
                         if m["friend"] == f.id && m["mine"] == true && m["id"] == v[1] {
                             m["delivered"] = json!(true);
-                            self.data.queue.retain(|x| x.id() != m["id"]);
                         }
                     }
+                    // Also when the chat was cleared. Only our own packets to
+                    // this friend, so an ack can't drop what we carry for others.
+                    let tx = &f.tx;
+                    self.data.queue.retain(|x| {
+                        x.id() != v[1] || open(tx, &x.body, &x.until.to_be_bytes()).is_none()
+                    });
                 }
                 _ => return Ok(false),
             }
@@ -498,14 +554,23 @@ impl Node {
                 let p = Packet::from_event(&v["event"]).ok_or("Bad packet")?;
                 return Ok(json!(self.receive(p, false)?));
             }
-            // For when the IDs don't match. A confirmed friend stays.
+            // Forgets a friend for good: their keys, the chat and anything
+            // still waiting to reach them. They aren't told. Whatever they send
+            // later looks like anyone else's sealed packet.
             "remove" => {
-                let before = self.data.friends.len();
-                self.data.friends.retain(|f| f.id != arg || f.me);
-                if self.data.friends.len() == before {
-                    return Err("Unknown friend");
-                }
+                let f = self.friend(arg)?;
+                let tx = self.data.friends.remove(f).tx;
+                self.data.messages.retain(|m| m["friend"] != arg);
+                self.data
+                    .queue
+                    .retain(|p| open(&tx, &p.body, &p.until.to_be_bytes()).is_none());
             }
+            // Only this device's copy. Messages on their way still travel.
+            "clear" => {
+                self.friend(arg)?;
+                self.data.messages.retain(|m| m["friend"] != arg);
+            }
+            "release" => return release(&v, RELEASE_KEY),
             "confirm" | "send" => {
                 let f = self
                     .data
@@ -571,6 +636,7 @@ pub unsafe extern "C" fn hf_free(p: *mut c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use k256::schnorr::VerifyingKey;
     fn node(name: &str) -> Node {
         let mut n = Node::default();
         n.call(json!({"op":"init","arg":hex::encode(random::<32>())}))
@@ -901,13 +967,103 @@ mod tests {
             .is_null());
     }
     #[test]
-    fn only_an_unconfirmed_friend_can_be_removed() {
-        let (mut a, b) = online_friends();
-        let remove = json!({"op":"remove","arg":b.data.id});
-        assert!(a.call(remove.clone()).is_err());
-        a.data.friends[0].me = false;
-        a.call(remove).unwrap();
-        assert!(a.data.friends.is_empty());
+    fn a_removed_friend_is_forgotten() {
+        let (mut a, mut b) = online_friends();
+        a.data.queue.clear();
+        b.data.queue.clear();
+        a.call(json!({"op":"send","arg":b.data.id,"text":"hi"}))
+            .unwrap();
+        ferry(&a, &mut b);
+        b.call(json!({"op":"send","arg":a.data.id,"text":"hello"}))
+            .unwrap();
+        ferry(&b, &mut a);
+        // Carried for other people, so these stay.
+        assert!(a.receive(stranger(), true).unwrap());
+        assert!(a.receive(stranger(), true).unwrap());
+        a.call(json!({"op":"send","arg":b.data.id,"text":"waiting"}))
+            .unwrap();
+        assert_eq!(a.data.queue.len(), 4);
+        let view = a.call(json!({"op":"remove","arg":b.data.id})).unwrap();
+        assert_eq!(view["friends"], json!([]));
+        assert_eq!(view["messages"], json!([]));
+        assert_eq!(a.data.queue.len(), 2);
+        assert!(a.labels().is_empty());
+        // Later texts look like anyone else's and are never shown.
+        b.call(json!({"op":"send","arg":a.data.id,"text":"still there?"}))
+            .unwrap();
+        ferry(&b, &mut a);
+        assert!(a.data.messages.is_empty());
+        assert!(a.call(json!({"op":"remove","arg":b.data.id})).is_err());
+    }
+    fn stranger() -> Packet {
+        let mut s = node("Stranger");
+        s.enqueue(
+            &hex::encode(random::<32>()),
+            json!(["text", "x"]),
+            now() + WEEK,
+        )
+        .unwrap();
+        s.data.queue.pop().unwrap()
+    }
+    #[test]
+    fn clearing_a_chat_keeps_the_friend_and_the_delivery() {
+        let (mut a, mut b) = online_friends();
+        a.data.queue.clear();
+        b.data.queue.clear();
+        a.call(json!({"op":"send","arg":b.data.id,"text":"hi"}))
+            .unwrap();
+        let view = a.call(json!({"op":"clear","arg":b.data.id})).unwrap();
+        assert_eq!(view["messages"], json!([]));
+        assert_eq!(view["friends"].as_array().unwrap().len(), 1);
+        ferry(&a, &mut b);
+        assert_eq!(b.data.messages[0]["text"], "hi");
+        // The receipt still ends the trip, though nothing shows it.
+        ferry(&b, &mut a);
+        assert!(a.data.queue.is_empty());
+        assert!(a.call(json!({"op":"clear","arg":"nobody"})).is_err());
+    }
+    const TEST_KEY: &str = "08251af487e520514e8affd0973eb029a610361d27ea37501eacbb84ddfc2a09";
+    /// Made by .github/scripts/sign_update.py with a key used only here.
+    fn signed_notice() -> Value {
+        json!({"version": "9.9.9", "signed": "{\"files\":{\"android\":{\"sha256\":\"60603127c5da8e735f967dc0cf5ee4792a1500ee674ea5e509ae0521b8a48881\",\"size\":16,\"url\":\"https://github.com/hopferry/hopferry/releases/download/v9.9.9/x.apk\"}},\"version\":\"9.9.9\"}", "sig": "49ab4bd58263ab2bff916797a71e8e56edce55b442e6246e7a81cc71f3922c30e6ccfc0bebe233a7da38e90e699f8ebc53e0cbb20ddae0e029006f16d57d0bb5"})
+    }
+    #[test]
+    fn only_a_signed_untouched_update_is_accepted() {
+        let ask = |notice: &Value, platform: &str, path: Option<&str>| {
+            release(
+                &json!({"release":notice,"platform":platform,"path":path}),
+                TEST_KEY,
+            )
+        };
+        let notice = signed_notice();
+        let found = ask(&notice, "android", None).unwrap();
+        assert_eq!(found["version"], "9.9.9");
+        assert_eq!(found["size"], 16);
+        assert!(ask(&notice, "windows", None).is_err());
+        let file = std::env::temp_dir().join(format!("hf-{}", hex::encode(random::<8>())));
+        std::fs::write(&file, "pretend download").unwrap();
+        let path = file.to_str().unwrap();
+        assert!(ask(&notice, "android", Some(path)).is_ok());
+        std::fs::write(&file, "pretend downloaD").unwrap();
+        assert!(ask(&notice, "android", Some(path)).is_err());
+        std::fs::write(&file, "pretend download!").unwrap();
+        assert!(ask(&notice, "android", Some(path)).is_err());
+        std::fs::remove_file(&file).unwrap();
+        assert!(ask(&notice, "android", Some(path)).is_err());
+        let mut changed = notice.clone();
+        changed["signed"] = json!(notice["signed"].as_str().unwrap().replace("x.apk", "y.apk"));
+        assert!(ask(&changed, "android", None).is_err());
+        let mut older = notice.clone();
+        older["version"] = json!("9.9.8");
+        assert!(ask(&older, "android", None).is_err());
+        // The release key is real, and this notice isn't from it.
+        assert_ne!(RELEASE_KEY, TEST_KEY);
+        assert!(VerifyingKey::from_bytes(&hex::decode(RELEASE_KEY).unwrap()).is_ok());
+        assert!(release(&json!({"release":notice,"platform":"android"}), RELEASE_KEY).is_err());
+        let mut n = Node::default();
+        assert!(n
+            .call(json!({"op":"release","release":notice,"platform":"android"}))
+            .is_err());
     }
     #[test]
     fn names_cannot_hide_anything() {

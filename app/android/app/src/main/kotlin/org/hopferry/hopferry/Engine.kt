@@ -79,12 +79,28 @@ object Engine {
                     false
                 }
             )
+            // Copying the APK takes a moment, so not on the main thread.
+            "install" -> {
+                val path = call.argument<String>("path") ?: ""
+                Thread {
+                    val answer = try {
+                        Installer.install(app, path)
+                    } catch (_: Exception) {
+                        "failed"
+                    }
+                    main.post { result.success(answer) }
+                }.start()
+            }
             "exit" -> {
                 result.success(true)
                 main.post(finish)
             }
             else -> result.notImplemented()
         }
+    }
+
+    fun updateFailed(message: String) {
+        channel?.invokeMethod("updateFailed", message)
     }
 
     fun screenClosed(context: Context) {

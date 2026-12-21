@@ -85,6 +85,79 @@ jobs:
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require an artifact from the main build workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run_id }}
+        run: |
+          if ($env:RUN -notmatch '^\d+$') { throw 'Expected a numeric run ID' }
+          $build = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN" | ConvertFrom-Json
+          if ($build.path -ne '.github/workflows/check.yml' -or $build.head_branch -ne 'main' -or $build.event -notin @('push','workflow_dispatch') -or $build.head_repository.full_name -ne $env:GITHUB_REPOSITORY) { throw 'Expected a main branch build' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: HopFerry-Windows-x64-Setup
+          path: installer
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Windows-update-rehearsal
+          path: rehearsal
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Install, open, update and remove it as a person would
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Until($what, $test, $seconds = 30) {
+            for ($i = 0; $i -lt $seconds; $i++) { if (& $test) { Write-Host "OK: $what"; return }; Start-Sleep -Seconds 1 }
+            throw "Failed: $what"
+          }
+          function Window { Get-Process hopferry -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'HopFerry' -and $_.Responding } }
+          function Close { Get-Process hopferry -ErrorAction SilentlyContinue | Stop-Process -Force; Until 'HopFerry closed' { !(Get-Process hopferry -ErrorAction SilentlyContinue) } }
+          $root = Join-Path $env:LOCALAPPDATA 'HopFerry'
+          $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'HopFerry.lnk'
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'HopFerry.lnk'
+          $setup = Start-Process (Resolve-Path installer/HopFerry-Windows-x64-Setup.exe).Path '--silent' -PassThru -Wait
+          if ($setup.ExitCode) { throw "Setup exited with $($setup.ExitCode)" }
+          foreach ($file in "$root\Update.exe", "$root\current\hopferry.exe", "$root\current\hopferry.dll", $desktop, $menu) {
+            if (!(Test-Path $file)) { throw "Missing $file" }
+          }
+          Write-Host 'OK: installed with a desktop and Start menu shortcut'
+          Close
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($menu).TargetPath
+          Write-Host "Start menu opens $target"
+          Start-Process $target
+          Until 'the Start menu shortcut opens HopFerry' { Window }
+          Close
+          # Ask to start at sign-in, so removing HopFerry has something to undo.
+          $data = Get-ChildItem $env:APPDATA -Recurse -Filter ferry.v1 | Select-Object -First 1
+          $choices = @{ asked = $true; background = $true; autostart = $true; updates = $false; internetAsked = $true } | ConvertTo-Json
+          [IO.File]::WriteAllText((Join-Path $data.DirectoryName 'settings.json'), $choices)
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          Start-Process "$root\current\hopferry.exe" '--background'
+          Until 'sign-in entry points at the installed copy' { (Get-ItemProperty $run -ErrorAction SilentlyContinue).HopFerry -eq "`"$root\current\hopferry.exe`" --background" }
+          $app = Get-Process hopferry | Select-Object -First 1
+          # What the Update now button does, while HopFerry is still running.
+          $package = (Get-ChildItem rehearsal -Filter '*-full.nupkg').FullName
+          $next = [regex]::Match($package, '-(\d+\.\d+\.\d+)-full').Groups[1].Value
+          $update = Start-Process "$root\Update.exe" @('apply', '--package', "`"$package`"", '--waitPid', $app.Id) -PassThru
+          Start-Sleep -Seconds 3
+          Stop-Process -Id $app.Id
+          if (!$update.WaitForExit(120000)) { throw 'Update.exe did not finish' }
+          Until "updated to $next" { (Get-Content "$root\current\sq.version" -Raw) -match [regex]::Escape($next) } 60
+          Until 'the updated copy reopens by itself' { Window } 60
+          if (!(Test-Path $desktop) -or !(Test-Path $menu)) { throw 'Updating lost a shortcut' }
+          Close
+          $remove = Start-Process "$root\Update.exe" @('--silent', 'uninstall') -PassThru -Wait
+          if ($remove.ExitCode) { throw "Uninstall exited with $($remove.ExitCode)" }
+          Until 'shortcuts removed' { !(Test-Path $desktop) -and !(Test-Path $menu) }
+          if ((Get-ItemProperty $run -ErrorAction SilentlyContinue).HopFerry) { throw 'Removing HopFerry left its sign-in entry' }
+          if (!(Get-ChildItem $env:APPDATA -Recurse -Filter ferry.v1)) { throw 'Removing the app also removed the chats' }
+          Write-Host 'OK: removed cleanly, chats kept'
   joined:
     runs-on: windows-latest
     timeout-minutes: 25

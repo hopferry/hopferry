@@ -21,7 +21,15 @@ Relays are run by volunteers and companies with no connection to HopFerry. None 
 
 ## The update check
 
-HopFerry fetches `https://hopferry.github.io/hopferry/version.json` at launch and about once a day to see if a newer version exists. The request carries no name, ID or message data. GitHub, which hosts the file, can see the IP address. **Settings → Tell me about new versions** turns it off. HopFerry opens the download page and never installs anything itself.
+HopFerry fetches `https://hopferry.github.io/hopferry/version.json` at launch and about once a day to see if a newer version exists. The request carries no name, ID or message data. GitHub, which hosts the file, can see the IP address. **Settings → Tell me about new versions** turns it off.
+
+Since 0.4.0 the file also describes each download: its address on the GitHub release, its size and its SHA-256. That description is signed with a BIP340 Schnorr key held only by the [release workflow](.github/workflows/stage.yml), and the public key is compiled into the Rust core. Nothing downloads until the person taps **Update now**. The core then checks the signature, that the release names this version and that the file has exactly the size and hash it describes. Only then does HopFerry hand it on:
+
+- **Android** passes the APK to the system installer, which also requires the project's signing key. Android asks the person to confirm, and may stop asking once HopFerry installed itself.
+- **Windows, installed** asks Velopack's `Update.exe` to swap in the new package once HopFerry has closed, then reopen it.
+- **Windows, from the ZIP** runs the new installer, which moves it to an installed copy. Chats stay where they are, in the user's application data.
+
+If the notice can't be checked, as with files from before 0.4.0, HopFerry opens the download page instead. A stolen signing key would let someone offer a malicious Windows update. On Android it would also need the APK signing key.
 
 ## Hardware checks still needed
 

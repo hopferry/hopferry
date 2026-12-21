@@ -68,7 +68,7 @@ Real-world reports are especially useful. Tell us which two devices met, how lon
 
 ## License
 
-HopFerry’s original code is available under the [Apache License 2.0](LICENSE). Plus Jakarta Sans is distributed under its [SIL Open Font License](app/fonts/OFL.txt). See [third-party notices](THIRD_PARTY.md).
+HopFerry’s original code is available under the [Apache License 2.0](LICENSE). Plus Jakarta Sans is distributed under its [SIL Open Font License](app/fonts/OFL.txt). The Windows installer is made with Velopack under the [MIT license](app/windows/VELOPACK-LICENSE.txt). See [third-party notices](THIRD_PARTY.md).
 
 ## Roadmap
 
@@ -79,6 +79,12 @@ HopFerry’s original code is available under the [Apache License 2.0](LICENSE).
 - [x] Encrypted text, local history and delivery confirmations
 - [x] Automatic forwarding over nearby Bluetooth and local Wi-Fi connections
 - [x] Simulated house → car → house → car handoff and interrupted-transfer tests
+
+### New in 0.4.0
+
+- [x] Remove a friend or clear a chat
+- [x] Update with one tap: downloads are checked against a release signature before installing
+- [x] A Windows installer with Start menu and desktop shortcuts and no admin rights needed
 
 ### New in 0.3.1
 

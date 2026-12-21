@@ -40,18 +40,48 @@ jobs:
             gh api "repos/$GH_REPO/actions/runs/$run/jobs" | jq -e 'any(.jobs[]; .name=="checks" and .conclusion=="success")'
             gh api "repos/$GH_REPO/compare/$sha...$target" | jq -e '(.status=="ahead" or .status=="identical") and (.files|length)<300 and all(.files[]; (.filename|test("^(app|core)/")|not))'
           done
-      - name: Verify both packages and add checksums
+      # Only for the signing script. Nothing from the repository is built here.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: source
+          sparse-checkout: .github/scripts/sign_update.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify every package and add checksums
         run: |
           set -eu
           gh run download "$WINDOWS" -n HopFerry-Windows-x64
+          gh run download "$WINDOWS" -n HopFerry-Windows-x64-Setup
           gh run download "$ANDROID" -n HopFerry-Android-arm64
           gh release download "$TAG" -p HopFerry-notices.zip
+          version=$(sed -E 's/^v([0-9]+\.[0-9]+\.[0-9]+).*/\1/' <<<"$TAG")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          package="HopFerry-$version-full.nupkg"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
           unzip -tq HopFerry-Windows-x64.zip
           unzip -tq HopFerry-Android-arm64.apk
+          unzip -tq "$package"
+          unzip -p "$package" '*.nuspec' | grep -F "<version>$version</version>"
+          test "$(head -c2 HopFerry-Windows-x64-Setup.exe)" = MZ
           tool=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$tool" verify --print-certs HopFerry-Android-arm64.apk | grep 'certificate SHA-256 digest: 1467e924e73f475ebd33feb289980ae99c71ae0c848f78b84a72d0b36787a162'
-          sha256sum HopFerry-Android-arm64.apk HopFerry-Windows-x64.zip HopFerry-notices.zip | tee SHA256SUMS.txt
-          for file in HopFerry-Android-arm64.apk HopFerry-Windows-x64.zip SHA256SUMS.txt; do
+          sha256sum HopFerry-Android-arm64.apk HopFerry-Windows-x64-Setup.exe HopFerry-Windows-x64.zip "$package" HopFerry-notices.zip | tee SHA256SUMS.txt
+      # Installed copies only accept what this key signed.
+      - name: Sign the update notice
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -eu
+          python3 -I source/.github/scripts/sign_update.py "$VERSION" "$TAG" \
+            android=HopFerry-Android-arm64.apk \
+            windows="$PACKAGE" \
+            windows-setup=HopFerry-Windows-x64-Setup.exe > update.json
+          cat update.json
+      - name: Add everything to the draft
+        run: |
+          set -eu
+          for file in HopFerry-Android-arm64.apk HopFerry-Windows-x64-Setup.exe HopFerry-Windows-x64.zip "$PACKAGE" SHA256SUMS.txt update.json; do
             digest=$(gh release view "$TAG" --json assets | jq -r --arg file "$file" '.assets[] | select(.name==$file) | .digest')
             if [ -z "$digest" ]; then
               gh release upload "$TAG" "$file"

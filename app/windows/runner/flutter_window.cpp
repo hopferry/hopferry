@@ -50,19 +50,96 @@ bool Flag(const flutter::EncodableValue* arguments, const char* name) {
   return value != nullptr && *value;
 }
 
+std::wstring Wide(const std::string& text) {
+  if (text.empty()) {
+    return std::wstring();
+  }
+  const int size = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                         text.data(),
+                                         static_cast<int>(text.size()),
+                                         nullptr, 0);
+  if (size <= 0) {
+    return std::wstring();
+  }
+  std::wstring wide(size, L'\0');
+  ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+                        static_cast<int>(text.size()), wide.data(), size);
+  return wide;
+}
+
+std::string Text(const flutter::EncodableValue* arguments, const char* name) {
+  const auto* map = std::get_if<flutter::EncodableMap>(arguments);
+  if (map == nullptr) {
+    return std::string();
+  }
+  const auto found = map->find(flutter::EncodableValue(name));
+  if (found == map->end()) {
+    return std::string();
+  }
+  const auto* value = std::get_if<std::string>(&found->second);
+  return value == nullptr ? std::string() : *value;
+}
+
+std::wstring Folder(const std::wstring& path) {
+  const size_t slash = path.find_last_of(L"\\/");
+  return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
+}
+
+std::wstring ThisExe() {
+  std::wstring path(32768, L'\0');
+  const DWORD length = ::GetModuleFileNameW(nullptr, path.data(),
+                                            static_cast<DWORD>(path.size()));
+  if (length == 0 || length >= path.size()) {
+    return std::wstring();
+  }
+  path.resize(length);
+  return path;
+}
+
+bool Launch(const std::wstring& exe, const std::wstring& arguments) {
+  std::wstring command = L"\"" + exe + L"\" " + arguments;
+  STARTUPINFOW startup{sizeof(startup)};
+  PROCESS_INFORMATION process{};
+  if (!::CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE,
+                        0, nullptr, Folder(exe).c_str(), &startup,
+                        &process)) {
+    return false;
+  }
+  ::CloseHandle(process.hThread);
+  ::CloseHandle(process.hProcess);
+  return true;
+}
+
+// The download was checked by the core. An installed copy asks Velopack's
+// Update.exe beside its folder to swap it in once HopFerry has closed, then to
+// reopen it. A copy from the ZIP runs the installer, which opens the new one.
+bool Install(const std::string& path, const std::string& kind) {
+  const std::wstring file = Wide(path);
+  if (file.empty() || ::GetFileAttributesW(file.c_str()) ==
+                          INVALID_FILE_ATTRIBUTES) {
+    return false;
+  }
+  if (kind == "windows-setup") {
+    return Launch(file, L"");
+  }
+  if (kind != "windows") {
+    return false;
+  }
+  const std::wstring update = Folder(Folder(ThisExe())) + L"\\Update.exe";
+  return Launch(update, L"apply --package \"" + file + L"\" --waitPid " +
+                            std::to_wstring(::GetCurrentProcessId()));
+}
+
 // Writing the entry on every launch also corrects the path of a moved folder.
 bool SetAutostart(bool enabled) {
   if (!enabled) {
     ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kName);
     return true;
   }
-  std::wstring path(32768, L'\0');
-  const DWORD length = ::GetModuleFileNameW(nullptr, path.data(),
-                                            static_cast<DWORD>(path.size()));
-  if (length == 0 || length >= path.size()) {
+  const std::wstring path = ThisExe();
+  if (path.empty()) {
     return false;
   }
-  path.resize(length);
   const std::wstring command = L"\"" + path + L"\" --background";
   if (::RegSetKeyValueW(
           HKEY_CURRENT_USER, kRunKey, kName, REG_SZ, command.c_str(),
@@ -285,6 +362,16 @@ void FlutterWindow::HandleCall(
                nullptr, L"open",
                L"https://hopferry.github.io/hopferry/#download", nullptr,
                nullptr, SW_SHOWNORMAL)) > 32;
+  } else if (method == "install") {
+    const bool started = Install(Text(call.arguments(), "path"),
+                                 Text(call.arguments(), "kind"));
+    result->Success(flutter::EncodableValue(
+        std::string(started ? "started" : "failed")));
+    // Saves and closes, so the new version can take its place.
+    if (started) {
+      Quit();
+    }
+    return;
   } else if (method == "exit") {
     ::PostMessageW(GetHandle(), kExitMessage, 0, 0);
   } else {

@@ -10,7 +10,7 @@ import 'core.dart' show Json;
 import 'relays.dart';
 
 // Matches pubspec.yaml. A test keeps the two in step.
-const version = '0.3.1';
+const version = '0.4.0';
 const deviceChannel = MethodChannel('hopferry/device');
 
 /// Asks the Android or Windows side to do something. False when it can't.
@@ -40,7 +40,9 @@ bool newer(String candidate, String current) {
 }
 
 // Sends nothing about the person. Relays are the only other internet use.
-Future<String?> fetchLatest() async {
+// The notice also describes the signed downloads. Older versions read only
+// its version number.
+Future<Json?> fetchLatest() async {
   const wait = Duration(seconds: 10);
   final client = HttpClient()
     ..connectionTimeout = wait
@@ -62,7 +64,9 @@ Future<String?> fetchLatest() async {
       }
     }
     final found = jsonDecode(utf8.decode(bytes));
-    return found is Map && found['version'] is String ? found['version'] : null;
+    return found is Map && found['version'] is String
+        ? Map<String, dynamic>.from(found)
+        : null;
   } catch (_) {
     return null; // Usually just offline. Another try follows later.
   } finally {
@@ -72,7 +76,7 @@ Future<String?> fetchLatest() async {
 
 class Settings extends ChangeNotifier {
   final File? file;
-  final Future<String?> Function() fetch;
+  final Future<Json?> Function() fetch;
   Settings({this.file, this.fetch = fetchLatest});
 
   bool asked = false, background = false, autostart = false, updates = true;
@@ -84,6 +88,7 @@ class Settings extends ChangeNotifier {
   /// False when the system won't honour the background or autostart choice.
   bool ready = true;
   String latest = '', skipped = '';
+  Json release = {};
   DateTime checked = DateTime.fromMillisecondsSinceEpoch(0);
   bool _checking = false;
   Timer? _timer;
@@ -111,6 +116,9 @@ class Settings extends ChangeNotifier {
       }
       latest = '${v['latest'] ?? ''}';
       skipped = '${v['skipped'] ?? ''}';
+      if (v['release'] is Map) {
+        release = Map<String, dynamic>.from(v['release']);
+      }
       final at = v['checked'];
       if (at is int) {
         checked = DateTime.fromMillisecondsSinceEpoch(at);
@@ -135,6 +143,7 @@ class Settings extends ChangeNotifier {
                 'relays': _progress,
                 'latest': latest,
                 'skipped': skipped,
+                'release': release,
                 'checked': checked.millisecondsSinceEpoch,
               }),
               flush: true)
@@ -244,7 +253,8 @@ class Settings extends ChangeNotifier {
     final found = await fetch();
     _checking = false;
     if (found != null && updates) {
-      latest = found;
+      latest = found['version'];
+      release = found;
       checked = DateTime.now();
       _save();
     }

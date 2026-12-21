@@ -9,13 +9,17 @@ import 'harbour.dart';
 import 'network.dart';
 import 'relays.dart';
 import 'settings.dart';
+import 'update.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = await Settings.open();
   final ferry = Ferry();
+  final updater = Updater(settings);
   deviceChannel.setMethodCallHandler((call) async {
-    if (call.method == 'hidden') {
+    if (call.method == 'updateFailed') {
+      updater.failed('${call.arguments ?? 'The update didn’t finish'}');
+    } else if (call.method == 'hidden') {
       settings.hidden();
     } else if (call.method == 'network') {
       ferry.relays.online = call.arguments == true;
@@ -30,12 +34,12 @@ void main() async {
   });
   await settings.apply();
   settings.attach(ferry.relays);
-  await board(ferry, settings);
+  await board(ferry, settings, updater);
   settings.watch();
 }
 
 // The engine can outlive the screen, so a failed start needs its own retry.
-Future<void> board(Ferry ferry, Settings settings) async {
+Future<void> board(Ferry ferry, Settings settings, Updater updater) async {
   try {
     await ferry.start();
   } catch (_) {
@@ -49,7 +53,7 @@ Future<void> board(Ferry ferry, Settings settings) async {
                 const Text('Could not open your private chats.'),
                 gap,
                 FilledButton(
-                  onPressed: () => board(ferry, settings),
+                  onPressed: () => board(ferry, settings, updater),
                   child: const Text('Try again'),
                 ),
               ],
@@ -60,7 +64,7 @@ Future<void> board(Ferry ferry, Settings settings) async {
     );
     return;
   }
-  runApp(HopFerry(ferry, settings));
+  runApp(HopFerry(ferry, settings, updater: updater));
 }
 
 const ocean = Color(0xff4156e8);
@@ -68,7 +72,8 @@ const ocean = Color(0xff4156e8);
 class HopFerry extends StatelessWidget {
   final Ferry ferry;
   final Settings settings;
-  const HopFerry(this.ferry, this.settings, {super.key});
+  final Updater? updater;
+  const HopFerry(this.ferry, this.settings, {super.key, this.updater});
   ThemeData theme(Brightness b) {
     final colors = ColorScheme.fromSeed(seedColor: ocean, brightness: b);
     return ThemeData(
@@ -106,7 +111,7 @@ class HopFerry extends StatelessWidget {
         title: 'HopFerry',
         theme: theme(Brightness.light),
         darkTheme: theme(Brightness.dark),
-        home: Home(ferry, settings),
+        home: Home(ferry, settings, updater ?? Updater(settings)),
       );
 }
 
@@ -128,7 +133,8 @@ const icons = [
 class Home extends StatefulWidget {
   final Ferry ferry;
   final Settings settings;
-  const Home(this.ferry, this.settings, {super.key});
+  final Updater updater;
+  const Home(this.ferry, this.settings, this.updater, {super.key});
   @override
   State<Home> createState() => _HomeState();
 }
@@ -136,6 +142,7 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   Ferry get net => widget.ferry;
   Settings get settings => widget.settings;
+  Updater get updater => widget.updater;
   Json get data => net.view;
   List get friends => data['friends'];
   final input = TextEditingController(),
@@ -319,22 +326,90 @@ class _HomeState extends State<Home> {
   String get startAbout => Platform.isAndroid
       ? 'Quietly, after your phone restarts'
       : 'Quietly, when you sign in to this PC';
-  Future<void> getUpdate() async {
-    if (!await device('open') && mounted) {
-      toast('Visit hopferry.github.io/hopferry to download it');
-    }
-  }
-
+  bool get updating => updater.step != UpdateStep.ready;
+  List<Widget> updateProgress() => [
+        if (updating) ...[
+          const SizedBox(height: 12),
+          LinearProgressIndicator(
+            value: updater.step == UpdateStep.downloading
+                ? updater.progress
+                : null,
+          ),
+          const SizedBox(height: 8),
+          Text(updater.step == UpdateStep.downloading
+              ? 'Downloading… ${(updater.progress * 100).round()}%'
+              : Platform.isAndroid
+                  ? 'Installing. Android may ask you to confirm.'
+                  : 'Installing. HopFerry reopens in a moment.'),
+        ],
+        if (updater.problem != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            updater.problem!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ],
+      ];
   Widget updateCard() => card([
         const Text('A new HopFerry is ready', style: strong),
         const SizedBox(height: 6),
         Text('You have $version. Version ${settings.latest} is available.'),
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerRight,
-          child: choices('Later', settings.later, 'Get it', getUpdate),
-        ),
+        ...updateProgress(),
+        if (!updating) ...[
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: choices('Later', settings.later, 'Update now', updater.start),
+          ),
+        ],
       ]);
+  Future<bool> sure(String heading, String body, String yes) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(heading),
+          content: Text(body),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+                minimumSize: const Size(0, 44),
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(yes),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+  Future<void> clearChat(Json f) async {
+    if (await sure(
+          'Clear this chat?',
+          'The messages are deleted from this device only. ${f['name']} keeps their copy, and messages already on their way still arrive.',
+          'Clear chat',
+        ) &&
+        mounted) {
+      act('clear', f['id']);
+    }
+  }
+
+  Future<void> removeFriend(Json f) async {
+    if (await sure(
+          'Remove ${f['name']}?',
+          'Your chat is deleted from this device and messages still waiting to reach ${f['name']} are cancelled. They aren’t told. To talk again, you’ll need a new invitation and to confirm each other again.',
+          'Remove',
+        ) &&
+        mounted) {
+      act('remove', f['id']);
+      go(tab);
+    }
+  }
+
   Widget helpCard() => card([
         const Text('Keep helping when HopFerry is closed?', style: strong),
         const SizedBox(height: 6),
@@ -581,6 +656,11 @@ class _HomeState extends State<Home> {
           gap,
           const Text(
               'Nothing after a few days? Pair again with a new invitation.'),
+          gap,
+          TextButton(
+            onPressed: () => removeFriend(f),
+            child: const Text('Remove friend'),
+          ),
         ],
       ]);
     }
@@ -591,6 +671,15 @@ class _HomeState extends State<Home> {
           leading: avatar(f),
           title: Text(f['name'], style: strong),
           subtitle: const Text('Private conversation'),
+          trailing: PopupMenuButton<String>(
+            tooltip: 'Chat options',
+            onSelected: (choice) =>
+                choice == 'clear' ? clearChat(f) : removeFriend(f),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'clear', child: Text('Clear chat')),
+              PopupMenuItem(value: 'remove', child: Text('Remove friend')),
+            ],
+          ),
         ),
         Expanded(
           child: thread.isEmpty
@@ -780,21 +869,23 @@ class _HomeState extends State<Home> {
           const Text('Updates', style: strong),
           toggle(
             'Tell me about new versions',
-            'Checks our website about once a day when there is internet. Your name, ID and messages are never sent.',
+            'Checks our website about once a day when there is internet. Your name, ID and messages are never sent. Updates install only when you choose, and only if HopFerry signed them.',
             settings.updates,
             settings.allowUpdates,
           ),
           if (settings.updateReady) ...[
             gap,
-            button('Get HopFerry ${settings.latest}', Icons.download_rounded,
-                getUpdate),
+            if (!updating)
+              button('Update to HopFerry ${settings.latest}',
+                  Icons.download_rounded, updater.start),
+            ...updateProgress(),
           ],
           gap,
           const Text('HopFerry $version • Early preview'),
         ]);
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([net, settings]),
+        listenable: Listenable.merge([net, settings, updater]),
         builder: (context, _) {
           final wide = MediaQuery.sizeOf(context).width >= 850;
           final onboard = data['name'] == '';

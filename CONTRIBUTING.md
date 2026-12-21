@@ -51,7 +51,7 @@ flutter build apk --debug --target-platform android-arm64
 
 ## Announcing a release
 
-The app version lives in `app/pubspec.yaml` and `app/lib/settings.dart`. Raise both. Once the new downloads are public and linked from the website, set the same number in `docs/version.json`. Existing installations then show their update notice, so change it last.
+The app version lives in `app/pubspec.yaml`, `app/lib/settings.dart` and `core/Cargo.toml`. Raise them together. Build on main, run the Windows startup check on that build, then make a draft release whose tag starts with the same number, such as `v0.4.0-preview.1`. The [staging workflow](.github/workflows/stage.yml) verifies the downloads, adds their checksums and signs `update.json` with the `UPDATE_SIGNING_KEY` secret. Once the release is public and linked from the website, copy that `update.json` into `docs/version.json`. Existing installations then offer the update, so change it last.
 
 ## Documentation
 

@@ -127,8 +127,40 @@ jobs:
             if (!(Test-Path "$dir/$file")) { throw "Missing $file" }
           }
           Compress-Archive -Path "$dir/*" -DestinationPath HopFerry-Windows-x64.zip
+      - name: Make the installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet tool install -g vpk --version 1.2.161
+          $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
+          $dir = 'app/build/windows/x64/runner/Release'
+          $version = [regex]::Match((Get-Content app/pubspec.yaml -Raw), '(?m)^version: (\d+\.\d+\.\d+)\+').Groups[1].Value
+          if (!$version) { throw 'No version in pubspec.yaml' }
+          function Pack($as, $out) {
+            # HopFerry handles the install hooks itself, without the Velopack SDK.
+            vpk pack --packId HopFerry --packVersion $as --packDir $dir --mainExe hopferry.exe --packTitle HopFerry --icon app/windows/runner/resources/app_icon.ico --splashImage docs/avatar.png --skipVeloAppCheck --noPortable --outputDir $out
+            if ($LASTEXITCODE) { throw "vpk pack failed for $as" }
+          }
+          Pack $version velopack
+          New-Item -ItemType Directory installer | Out-Null
+          Move-Item (Get-ChildItem velopack -Filter '*-Setup.exe').FullName installer/HopFerry-Windows-x64-Setup.exe
+          Move-Item "velopack/HopFerry-$version-full.nupkg" installer/
+          # The same files under a higher number, only to rehearse updating.
+          $parts = $version.Split('.')
+          Pack "$($parts[0]).$($parts[1]).$([int]$parts[2] + 1)" rehearsal
+          Get-ChildItem installer, rehearsal | Format-Table Name, Length
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: HopFerry-Windows-x64
           path: HopFerry-Windows-x64.zip
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HopFerry-Windows-x64-Setup
+          path: installer
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Windows-update-rehearsal
+          path: rehearsal/*-full.nupkg
+          if-no-files-found: error
+          retention-days: 3
