@@ -31,10 +31,10 @@ Every connected HopFerry device helps automatically over **Bluetooth or local Wi
 
 | Device | [Get the preview](https://github.com/hopferry/hopferry/releases) | Open it |
 | --- | --- | --- |
-| Android 12+ · ARM64 | [**HopFerry-Android-arm64.apk**](https://github.com/hopferry/hopferry/releases/download/v0.3.1-preview.1/HopFerry-Android-arm64.apk) | Open the APK on your phone. |
-| Windows 11 · x64 | [**HopFerry-Windows-x64.zip**](https://github.com/hopferry/hopferry/releases/download/v0.3.1-preview.1/HopFerry-Windows-x64.zip) | Extract the entire folder, then open `hopferry.exe`. |
+| Android 12+ · ARM64 | [**HopFerry-Android-arm64.apk**](https://github.com/hopferry/hopferry/releases/download/v0.4.0-preview.1/HopFerry-Android-arm64.apk) | Open the APK on your phone. |
+| Windows 11 · x64 | [**HopFerry-Windows-x64-Setup.exe**](https://github.com/hopferry/hopferry/releases/download/v0.4.0-preview.1/HopFerry-Windows-x64-Setup.exe) | Run it. HopFerry appears in the Start menu and on the desktop. |
 
-Check each download against the [SHA-256 file](https://github.com/hopferry/hopferry/releases/download/v0.3.1-preview.1/SHA256SUMS.txt). The Windows app is unsigned and Windows may display a SmartScreen warning.
+Check each download against the [SHA-256 file](https://github.com/hopferry/hopferry/releases/download/v0.4.0-preview.1/SHA256SUMS.txt). The Windows app is unsigned and Windows may display a SmartScreen warning. Prefer not to install on Windows? Extract the [portable ZIP](https://github.com/hopferry/hopferry/releases/download/v0.4.0-preview.1/HopFerry-Windows-x64.zip) and open `hopferry.exe`. From 0.4.0, **Update now** installs new versions from inside the app.
 
 <img align="right" src="https://raw.githubusercontent.com/hopferry/hopferry/main/preview.png" width="192" alt="Welcome screen showing a little ferry on the water">
 
