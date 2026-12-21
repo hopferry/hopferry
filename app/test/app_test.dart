@@ -15,6 +15,18 @@ class LocalFerry extends Ferry {
   Future<void> connect({bool ask = true}) async {}
 }
 
+class NewFriend extends LocalFerry {
+  final asked = <String>[];
+  @override
+  void act(String op, [String arg = '', String? text]) {
+    asked.add('$op $arg');
+    if (op == 'remove') {
+      view = {...view, 'friends': []};
+    }
+    notifyListeners();
+  }
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   final calls = <MethodCall>[];
@@ -114,6 +126,30 @@ void main() {
     expect(calls, isEmpty);
     show([false, true, true, false]);
     expect(calls.single.method, 'notify');
+  });
+
+  testWidgets('A friend whose ID does not match can be turned away',
+      (tester) async {
+    final net = NewFriend()
+      ..view = {
+        ...invoke({'op': 'init', 'arg': 'cd' * 32}),
+        'name': 'Marin',
+        'friends': [
+          {'id': 'f' * 32, 'name': 'Sam', 'me': false, 'them': false}
+        ]
+      };
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 1400);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(HopFerry(net, Settings()));
+    await tester.tap(find.text('Sam'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Confirm friend'), findsOneWidget);
+    await tester.tap(find.textContaining('Remove'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(net.asked, ['remove ${'f' * 32}']);
+    expect(find.text('Sam'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'core.dart';
 
@@ -29,6 +30,9 @@ const publicRelays = <String>[
 enum RelayState { off, waiting, hotspot, limit, connecting, blocked, on }
 
 const _kind = 4275;
+
+/// Real answers are a few kilobytes. Anything this long is an attack or a bug.
+const _longest = 1 << 20;
 int _now() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
 /// Phone hotspots look like ordinary Wi-Fi. These are the address ranges that
@@ -38,11 +42,74 @@ bool looksLikeHotspot(Iterable<String> addresses) => addresses.any((a) =>
     a.startsWith('192.168.42.') ||
     a.startsWith('192.168.43.'));
 
+/// Counts what comes in before it is put together, so that a message without
+/// an end can't fill the memory or pass the daily limit unnoticed.
+class _Counted extends StreamView<Uint8List> implements Socket {
+  final Socket _socket;
+  _Counted(this._socket, bool Function(int) accept)
+      : super(_socket.map((part) {
+          if (!accept(part.length)) {
+            _socket.destroy();
+          }
+          return part;
+        }));
+  @override
+  Encoding get encoding => _socket.encoding;
+  @override
+  set encoding(Encoding value) => _socket.encoding = value;
+  @override
+  InternetAddress get address => _socket.address;
+  @override
+  InternetAddress get remoteAddress => _socket.remoteAddress;
+  @override
+  int get port => _socket.port;
+  @override
+  int get remotePort => _socket.remotePort;
+  @override
+  Future<dynamic> get done => _socket.done;
+  @override
+  void add(List<int> data) => _socket.add(data);
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      _socket.addError(error, stackTrace);
+  @override
+  Future<dynamic> addStream(Stream<List<int>> stream) =>
+      _socket.addStream(stream);
+  @override
+  void write(Object? object) => _socket.write(object);
+  @override
+  void writeAll(Iterable<dynamic> objects, [String separator = '']) =>
+      _socket.writeAll(objects, separator);
+  @override
+  void writeCharCode(int charCode) => _socket.writeCharCode(charCode);
+  @override
+  void writeln([Object? object = '']) => _socket.writeln(object);
+  @override
+  Future<dynamic> flush() => _socket.flush();
+  @override
+  Future<dynamic> close() => _socket.close();
+  @override
+  void destroy() => _socket.destroy();
+  @override
+  bool setOption(SocketOption option, bool enabled) =>
+      _socket.setOption(option, enabled);
+  @override
+  Uint8List getRawOption(RawSocketOption option) =>
+      _socket.getRawOption(option);
+  @override
+  void setRawOption(RawSocketOption option) => _socket.setRawOption(option);
+}
+
 class _Link {
   final String url;
   WebSocket? socket;
   bool opening = false;
   int fails = 0, refusals = 0;
+
+  /// Bytes since the last complete message. A proxied connection can't be
+  /// counted on the way in.
+  int unread = 0;
+  bool counted = false;
   DateTime next = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Labels currently asked for, and whether stored packets have all arrived.
@@ -62,6 +129,7 @@ class _Link {
 
   void reset() {
     socket = null;
+    unread = 0;
     asked = '';
     caughtUp = false;
     seen.clear();
@@ -87,7 +155,7 @@ class Relays {
   DateTime? _since;
   DateTime _looked = DateTime.fromMillisecondsSinceEpoch(0);
   List<String> _labels = [], _outbox = [];
-  bool _stale = true;
+  bool _stale = true, _looking = false;
 
   /// Per relay: when we were last caught up, the last complete check and how
   /// many labels that covered. Saved so a restart doesn't fetch a week again.
@@ -204,8 +272,16 @@ class Relays {
       _closeAll();
       return;
     }
+    if (_looking) {
+      return; // Don't connect before we know what kind of network this is.
+    }
     if (DateTime.now().difference(_looked).abs().inSeconds >= 60) {
-      await _look();
+      _looking = true;
+      try {
+        await _look();
+      } finally {
+        _looking = false;
+      }
     }
     if (!_allowed) {
       _closeAll();
@@ -239,14 +315,46 @@ class Relays {
     }
   }
 
+  bool _count(_Link l, int length) {
+    bytes += length;
+    l.unread += length;
+    if (l.unread > _longest) {
+      l.fails = max(l.fails, 6);
+      return false;
+    }
+    return bytes < dailyLimit;
+  }
+
+  Future<ConnectionTask<Socket>> _connect(
+      _Link l, Uri uri, String? proxy, int? proxyPort) async {
+    l.unread = 0;
+    l.counted = proxy == null;
+    if (proxy != null) {
+      return Socket.startConnect(proxy, proxyPort!);
+    }
+    final secure = uri.isScheme('https');
+    // Zero when the address of a relay doesn't name a port.
+    final port = uri.port != 0 ? uri.port : (secure ? 443 : 80);
+    final ConnectionTask<Socket> task = secure
+        ? await SecureSocket.startConnect(uri.host, port)
+        : await Socket.startConnect(uri.host, port);
+    return ConnectionTask.fromSocket<Socket>(
+        task.socket.then((s) => _Counted(s, (length) => _count(l, length))),
+        task.cancel);
+  }
+
   Future<void> _open(_Link l) async {
     l.opening = true;
     final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 10);
+      ..connectionTimeout = const Duration(seconds: 10)
+      ..connectionFactory =
+          (uri, proxy, proxyPort) => _connect(l, uri, proxy, proxyPort);
     WebSocket? socket;
     try {
       WebSocket.userAgent = 'HopFerry';
-      final pending = WebSocket.connect(l.url, customClient: client);
+      // A few compressed bytes can unpack to gigabytes.
+      final pending = WebSocket.connect(l.url,
+          customClient: client, compression: CompressionOptions.compressionOff);
       socket = await pending.timeout(const Duration(seconds: 15), onTimeout: () {
         pending.then((late) => late.close()).ignore();
         throw TimeoutException(l.url);
@@ -344,15 +452,15 @@ class Relays {
 
   void _post(_Link l) {
     final now = DateTime.now();
-    l.waiting.removeWhere(
-        (_, sent) => now.difference(sent.$2).abs().inSeconds > 30);
-    if (now.isBefore(l.quietUntil)) {
-      return;
+    bool ignored(DateTime sent) => now.difference(sent).abs().inSeconds > 30;
+    if (l.waiting.values.any((sent) => ignored(sent.$2)) ||
+        l.checking.isNotEmpty && ignored(l.checkedAt)) {
+      // No answer. Repeating it every time would use up the daily limit.
+      l.waiting.removeWhere((_, sent) => ignored(sent.$2));
+      l.checking = [];
+      l.quietUntil = now.add(const Duration(minutes: 5));
     }
-    if (l.checking.isNotEmpty) {
-      if (now.difference(l.checkedAt).abs().inSeconds > 30) {
-        l.checking = [];
-      }
+    if (l.checking.isNotEmpty || now.isBefore(l.quietUntil)) {
       return;
     }
     final busy = {for (final sent in l.waiting.values) sent.$1};
@@ -392,10 +500,13 @@ class Relays {
   }
 
   void _receive(_Link l, dynamic data) {
+    l.unread = 0;
     if (data is! String) {
       return;
     }
-    bytes += data.length;
+    if (!l.counted) {
+      bytes += data.length;
+    }
     if (bytes >= dailyLimit) {
       _closeAll();
       return;

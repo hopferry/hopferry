@@ -29,6 +29,10 @@ class Burst {
   }
 }
 
+/// What is left of a value when a device with small packets reads it in parts.
+Uint8List remainder(Uint8List value, int offset) =>
+    value.sublist(offset.clamp(0, value.length));
+
 class Assembly {
   final bytes = <int>[];
   int index = 0;
@@ -116,7 +120,8 @@ class Radio {
           }
         }
         return PeripheralReadRequestResult(
-            value: _out[id]?.last ?? Uint8List(0));
+            offset: offset,
+            value: remainder(_out[id]?.last ?? Uint8List(0), offset));
       });
       UniversalBlePeripheral.setWriteRequestHandlers(
           (id, characteristic, offset, value) {

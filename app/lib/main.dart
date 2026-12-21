@@ -175,7 +175,7 @@ class _HomeState extends State<Home> {
       });
   void add() => setState(() {
         adding = true;
-        before = friends.length;
+        before = data['paired'];
         selected = null;
         code.clear();
       });
@@ -475,7 +475,7 @@ class _HomeState extends State<Home> {
 
   Widget invitation() {
     final secret = data['code'];
-    if (friends.length > before) {
+    if (data['paired'] != before && friends.isNotEmpty) {
       return chat(friends.last);
     }
     return panel([
@@ -567,10 +567,21 @@ class _HomeState extends State<Home> {
         gap,
         SelectableText(id),
         gap,
-        if (!f['me'])
-          button('Confirm friend', Icons.check, () => act('confirm', id))
-        else
+        if (!f['me']) ...[
+          button('Confirm friend', Icons.check, () => act('confirm', id)),
+          TextButton(
+            onPressed: () {
+              act('remove', id);
+              go(tab);
+            },
+            child: const Text('The IDs don’t match. Remove'),
+          ),
+        ] else ...[
           const Text('Waiting for your friend to confirm…'),
+          gap,
+          const Text(
+              'Nothing after a few days? Pair again with a new invitation.'),
+        ],
       ]);
     }
     final thread = messages(f).reversed.toList();
@@ -787,11 +798,13 @@ class _HomeState extends State<Home> {
         builder: (context, _) {
           final wide = MediaQuery.sizeOf(context).width >= 850;
           final onboard = data['name'] == '';
-          final detail = adding || selected != null;
+          final chosen =
+              friends.where((f) => f['id'] == selected).firstOrNull;
+          final detail = adding || chosen != null;
           final page = adding
               ? invitation()
-              : selected != null
-                  ? chat(friends.firstWhere((f) => f['id'] == selected))
+              : chosen != null
+                  ? chat(chosen)
                   : null;
           return PopScope(
             canPop: !detail,

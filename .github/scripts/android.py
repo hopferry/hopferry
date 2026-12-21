@@ -110,6 +110,7 @@ def main():
     adb("install", "-g", sys.argv[1])
     launch()
     until("helping while open", helping)
+    until("the scanner ran", lambda: "SCANNER: true null" in adb("logcat", "-d"), 90)
     picture("1-open")
     first = pid()
 

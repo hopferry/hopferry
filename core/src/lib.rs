@@ -16,6 +16,10 @@ use std::{
 type Result<T> = std::result::Result<T, &'static str>;
 const WEEK: u64 = 604800;
 const DAY: u64 = 86400;
+/// The longest sealed body, in hex, that any version accepts.
+const LONGEST: usize = 1900;
+/// Remembered packets. Strangers fill 512 at most, the rest come from friends.
+const REMEMBERED: usize = 16384;
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -57,6 +61,19 @@ const KIND: u64 = 4275;
 /// shared key it is indistinguishable from random. It changes every day.
 fn label(k: &str, day: u64) -> String {
     fingerprint(format!("HopFerry label 1:{k}:{day}").as_bytes())
+}
+/// A friend chooses this name, so leave out anything that could disguise it.
+fn tidy(name: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}')
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
+    };
+    let name: String = name.chars().filter(|c| !hidden(*c)).take(32).collect();
+    match name.trim() {
+        "" => "Friend".into(),
+        name => name.into(),
+    }
 }
 fn lower_hex(s: &str) -> bool {
     s.bytes()
@@ -146,6 +163,8 @@ struct Node {
     pair: Option<Pair>,
     vault: String,
     cursor: usize,
+    /// Pairings finished since launch, so the screen notices a repeated one.
+    paired: usize,
 }
 fn builder() -> snow::Builder<'static> {
     snow::Builder::new("Noise_XXpsk3_25519_ChaChaPoly_BLAKE2s".parse().unwrap())
@@ -156,6 +175,10 @@ impl Node {
     }
     fn enqueue_as(&mut self, k: &str, v: Value, until: u64, tag: String) -> Result<String> {
         let body = seal(k, v.to_string().as_bytes(), &until.to_be_bytes())?;
+        // Quotes and line breaks take more room once encoded.
+        if body.len() > LONGEST {
+            return Err("Try sending a shorter message");
+        }
         let packet = Packet { until, body, tag };
         let id = packet.id();
         self.data.seen.insert(id.clone(), until);
@@ -170,7 +193,7 @@ impl Node {
             .data
             .friends
             .iter()
-            .flat_map(|f| (today - 8..=today + 1).map(|day| label(&f.rx, day)))
+            .flat_map(|f| (today.saturating_sub(8)..=today + 1).map(|day| label(&f.rx, day)))
             .collect();
         all.extend(self.pair.as_ref().map(|p| label(&p.code, 0)));
         all
@@ -252,12 +275,12 @@ impl Node {
             p.step = 3;
         } else {
             let id = fingerprint(p.state.get_remote_static().ok_or("Missing identity")?);
-            let name = info[0].as_str().ok_or("Missing name")?.to_string();
-            let rx = info[1].as_str().ok_or("Missing key")?.to_string();
+            let name = tidy(info[0].as_str().ok_or("Missing name")?);
+            let rx = info[1].as_str().ok_or("Missing key")?.to_ascii_lowercase();
             key(&rx)?;
-            if self.data.id == id || self.data.friends.iter().any(|f| f.id == id) {
+            if self.data.id == id || rx == p.tx {
                 self.pair = None;
-                return Err("Already connected or same device");
+                return Err("Use this invitation on another device");
             }
             // A fast peer's confirmation can arrive via a different helper
             // before the final handshake packet. Revisit those envelopes now.
@@ -272,6 +295,11 @@ impl Node {
                 }
                 true
             });
+            // Pairing again recovers from an exchange that only one side
+            // finished. The handshake proves it is the same identity, but
+            // both people confirm again because the keys are new.
+            self.data.friends.retain(|f| f.id != id);
+            self.paired += 1;
             self.data.friends.push(Friend {
                 id,
                 name,
@@ -304,12 +332,13 @@ impl Node {
             return Ok(false);
         }
         if p.until <= now()
-            || p.until > now() + WEEK + 300
-            || p.body.len() > 1900
+            // Offline clocks drift. Labels allow for a day as well.
+            || p.until > now() + WEEK + DAY
+            || p.body.len() > LONGEST
             || p.body.len() < 80
             || !lower_hex(&p.body)
             || self.data.seen.contains_key(&id)
-            || self.data.seen.len() >= 4096
+            || self.data.seen.len() >= REMEMBERED
         {
             return Ok(false);
         }
@@ -326,12 +355,22 @@ impl Node {
         {
             match v[0].as_str() {
                 Some("yes") => f.them = true,
-                Some("text") if f.me && f.them => {
-                    let tx = f.tx.clone();
-                    self.data
-                        .messages
-                        .push(json!({"friend":f.id,"text":v[1],"mine":false,"time":now()}));
-                    self.enqueue(&tx, json!(["ack", id]), now() + WEEK)?;
+                // Friends only send text once they have both confirmations, so
+                // it stands in for a "yes" that is late or lost.
+                Some("text") if f.me => {
+                    f.them = true;
+                    let text = v[1].as_str().unwrap_or("");
+                    if !text.is_empty() && text.len() <= 600 {
+                        let tx = f.tx.clone();
+                        // Already here if the clock was wrong for a while.
+                        let known = |m: &Value| m["id"] == *id && m["friend"] == *f.id;
+                        if !self.data.messages.iter().any(known) {
+                            self.data.messages.push(
+                                json!({"id":id,"friend":f.id,"text":text,"mine":false,"time":now()}),
+                            );
+                        }
+                        self.enqueue(&tx, json!(["ack", id]), now() + WEEK)?;
+                    }
                 }
                 Some("ack") => {
                     for m in &mut self.data.messages {
@@ -373,6 +412,8 @@ impl Node {
                     let bytes = open(arg, saved, b"HF1").ok_or("Could not unlock your chats")?;
                     self.data =
                         serde_json::from_slice(&bytes).map_err(|_| "Could not read chats")?;
+                    // Version 0.3.0 could store these, and then not show them.
+                    self.data.messages.retain(|m| m["text"].is_string());
                     self.relabel();
                 } else {
                     let kp = builder()
@@ -445,11 +486,25 @@ impl Node {
                 }
             }
             "identify" => {
-                return Ok(json!(Packet::from_event(&v["event"]).map(|p| p.id())));
+                // A copy under another label would never reach the friend.
+                let found = Packet::from_event(&v["event"]).and_then(|p| {
+                    let id = p.id();
+                    let mut queue = self.data.queue.iter();
+                    queue.any(|q| q.tag == p.tag && q.id() == id).then_some(id)
+                });
+                return Ok(json!(found));
             }
             "arrive" => {
                 let p = Packet::from_event(&v["event"]).ok_or("Bad packet")?;
                 return Ok(json!(self.receive(p, false)?));
+            }
+            // For when the IDs don't match. A confirmed friend stays.
+            "remove" => {
+                let before = self.data.friends.len();
+                self.data.friends.retain(|f| f.id != arg || f.me);
+                if self.data.friends.len() == before {
+                    return Err("Unknown friend");
+                }
             }
             "confirm" | "send" => {
                 let f = self
@@ -486,7 +541,7 @@ impl Node {
             .map(|f| json!({"id":f.id,"name":f.name,"me":f.me,"them":f.them}))
             .collect();
         Ok(
-            json!({"name":self.data.name,"id":self.data.id,"friends":friends,"messages":self.data.messages,"pending":self.data.queue.len(),"code":self.pair.as_ref().map(|p|&p.code)}),
+            json!({"name":self.data.name,"id":self.data.id,"friends":friends,"messages":self.data.messages,"pending":self.data.queue.len(),"code":self.pair.as_ref().map(|p|&p.code),"paired":self.paired}),
         )
     }
 }
@@ -733,6 +788,132 @@ mod tests {
         a.data.queue = vec![bare];
         a.relabel();
         assert_eq!(a.data.queue[0].tag, full.tag);
+    }
+    #[test]
+    fn pairing_again_repairs_a_half_finished_exchange() {
+        for lost in [true, false] {
+            let (mut a, mut b) = (node("A"), node("B"));
+            a.pair("").unwrap();
+            b.pair(&a.pair.as_ref().unwrap().code).unwrap();
+            ferry(&b, &mut a);
+            ferry(&a, &mut b);
+            // The last packet never arrives, so only B knows about A.
+            assert_eq!((a.data.friends.len(), b.data.friends.len()), (0, 1));
+            b.call(json!({"op":"confirm","arg":a.data.id})).unwrap();
+            let (inviter, joiner) = if lost {
+                (&mut a, &mut b)
+            } else {
+                (&mut b, &mut a)
+            };
+            inviter.pair("").unwrap();
+            joiner.pair(&inviter.pair.as_ref().unwrap().code).unwrap();
+            ferry(joiner, inviter);
+            ferry(inviter, joiner);
+            ferry(joiner, inviter);
+            for (x, y) in [(&a, &b), (&b, &a)] {
+                assert_eq!(x.data.friends.len(), 1);
+                assert_eq!(x.data.friends[0].tx, y.data.friends[0].rx);
+                assert!(!x.data.friends[0].me && !x.data.friends[0].them);
+            }
+            assert_eq!(b.call(json!({"op":"view"})).unwrap()["paired"], 2);
+        }
+    }
+    #[test]
+    fn text_arriving_before_the_confirmation_is_kept() {
+        let (mut a, mut b) = online_friends();
+        // As if A's confirmation were still on its way, or had expired.
+        b.data.friends[0].them = false;
+        a.data.queue.clear();
+        a.call(json!({"op":"send","arg":b.data.id,"text":"hi"}))
+            .unwrap();
+        ferry(&a, &mut b);
+        assert_eq!(b.data.messages[0]["text"], "hi");
+        assert!(b.data.friends[0].them);
+        // Someone we have not confirmed still can't write to us.
+        b.data.friends[0].me = false;
+        a.call(json!({"op":"send","arg":b.data.id,"text":"again"}))
+            .unwrap();
+        ferry(&a, &mut b);
+        assert_eq!(b.data.messages.len(), 1);
+    }
+    #[test]
+    fn malformed_text_from_a_friend_is_not_stored() {
+        let (mut a, mut b) = online_friends();
+        a.data.queue.clear();
+        let k = a.data.friends[0].tx.clone();
+        for odd in [
+            json!(7),
+            Value::Null,
+            json!(["x"]),
+            json!(""),
+            json!("x".repeat(601)),
+        ] {
+            a.enqueue(&k, json!(["text", odd]), now() + WEEK).unwrap();
+        }
+        ferry(&a, &mut b);
+        assert!(b.data.messages.is_empty());
+        b.data.messages.push(json!({"friend":a.data.id,"text":7}));
+        let saved = b.call(json!({"op":"save"})).unwrap();
+        let mut again = Node::default();
+        again
+            .call(json!({"op":"init","arg":b.vault,"saved":saved}))
+            .unwrap();
+        assert!(again.data.messages.is_empty());
+    }
+    #[test]
+    fn a_text_is_shown_once_even_if_the_clock_was_wrong() {
+        let (mut a, mut b) = online_friends();
+        a.data.queue.clear();
+        a.call(json!({"op":"send","arg":b.data.id,"text":"hi"}))
+            .unwrap();
+        ferry(&a, &mut b);
+        b.data.seen.clear();
+        ferry(&a, &mut b);
+        assert_eq!(b.data.messages.len(), 1);
+    }
+    #[test]
+    fn text_that_grows_too_long_is_refused_when_sending() {
+        let (mut a, mut b) = online_friends();
+        a.data.queue.clear();
+        let mut send = |text: String| {
+            a.call(json!({"op":"send","arg":b.data.id,"text":text}))
+                .is_ok()
+        };
+        assert!(!send("\"".repeat(600)));
+        assert!(!send("x".repeat(601)));
+        assert!(send("x".repeat(600)));
+        assert!(send("\n".repeat(400)));
+        assert_eq!(a.data.queue.len(), 2);
+        ferry(&a, &mut b);
+        assert_eq!(b.data.messages.len(), 2);
+    }
+    #[test]
+    fn a_copy_under_a_false_label_does_not_count() {
+        let (mut a, b) = online_friends();
+        a.data.queue.clear();
+        a.call(json!({"op":"send","arg":b.data.id,"text":"hi"}))
+            .unwrap();
+        let mut event = post(&mut a).remove(0);
+        event["tags"][0][1] = json!("0".repeat(32));
+        assert!(a
+            .call(json!({"op":"identify","event":event}))
+            .unwrap()
+            .is_null());
+    }
+    #[test]
+    fn only_an_unconfirmed_friend_can_be_removed() {
+        let (mut a, b) = online_friends();
+        let remove = json!({"op":"remove","arg":b.data.id});
+        assert!(a.call(remove.clone()).is_err());
+        a.data.friends[0].me = false;
+        a.call(remove).unwrap();
+        assert!(a.data.friends.is_empty());
+    }
+    #[test]
+    fn names_cannot_hide_anything() {
+        assert_eq!(tidy(" Sam\u{202e}\n\u{0} "), "Sam");
+        assert_eq!(tidy("\u{200b}\t"), "Friend");
+        assert_eq!(tidy(&"é".repeat(400)).chars().count(), 32);
     }
     #[test]
     fn wrong_code_and_expiry() {

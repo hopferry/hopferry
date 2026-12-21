@@ -37,6 +37,7 @@ jobs:
             meta=$(gh api "repos/$GH_REPO/actions/runs/$run")
             jq -e --arg repo "$GH_REPO" '.head_repository.full_name==$repo and .head_branch=="main" and .path==".github/workflows/check.yml" and (.event=="push" or .event=="workflow_dispatch")' <<<"$meta"
             sha=$(jq -r .head_sha <<<"$meta")
+            gh api "repos/$GH_REPO/actions/runs/$run/jobs" | jq -e 'any(.jobs[]; .name=="checks" and .conclusion=="success")'
             gh api "repos/$GH_REPO/compare/$sha...$target" | jq -e '(.status=="ahead" or .status=="identical") and (.files|length)<300 and all(.files[]; (.filename|test("^(app|core)/")|not))'
           done
       - name: Verify both packages and add checksums

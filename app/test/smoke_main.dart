@@ -1,9 +1,12 @@
 // Entry point for .github/workflows/android-smoke.yml only. It joins with an
 // invented name and turns on background helping, then opens the normal app.
-import 'package:flutter/widgets.dart';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:hopferry/main.dart' as app;
 import 'package:hopferry/network.dart';
 import 'package:hopferry/settings.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 class _Join extends Ferry {
   @override
@@ -21,6 +24,15 @@ void main() async {
     ferry.act('pair', '5a' * 16 + DateTime.now().microsecondsSinceEpoch.toRadixString(16).padLeft(32, '0'));
     await settings.help(background: true, autostart: true);
     settings.allowInternet(true);
+    if (Platform.isAndroid) {
+      // The scanner must work without the service that reports its usage.
+      final camera = MobileScannerController();
+      runApp(MaterialApp(home: MobileScanner(controller: camera)));
+      await Future.delayed(const Duration(seconds: 12));
+      debugPrint('SCANNER: ${camera.value.isRunning} ${camera.value.error}');
+      runApp(const SizedBox());
+      await camera.dispose();
+    }
   }
   app.main();
 }

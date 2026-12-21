@@ -10,7 +10,7 @@ import 'core.dart' show Json;
 import 'relays.dart';
 
 // Matches pubspec.yaml. A test keeps the two in step.
-const version = '0.3.0';
+const version = '0.3.1';
 const deviceChannel = MethodChannel('hopferry/device');
 
 /// Asks the Android or Windows side to do something. False when it can't.
@@ -182,7 +182,8 @@ class Settings extends ChangeNotifier {
     try {
       relays.synced = {
         for (final e in ((_progress['synced'] ?? {}) as Map).entries)
-          e.key as String: (e.value as List).cast<int>().toList()
+          if ((e.value as List).length == 3)
+            e.key as String: (e.value as List).cast<int>().toList()
       };
       relays.day = _progress['day'] ?? 0;
       relays.bytes = _progress['bytes'] ?? 0;

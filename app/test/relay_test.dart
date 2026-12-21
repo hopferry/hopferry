@@ -254,6 +254,28 @@ void main() {
       skip: !Platform.environment.containsKey('HF_LIVE'),
       timeout: const Timeout(Duration(minutes: 5)));
 
+  // Compressed, this would be tiny and slip through.
+  test('A relay that sends far too much is cut off', () async {
+    final server = await HttpServer.bind('127.0.0.1', 0);
+    int visits = 0;
+    server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      visits++;
+      socket.done.ignore();
+      socket.listen((_) {}, onError: (_) {});
+      await Future.delayed(const Duration(milliseconds: 500));
+      socket.add('x' * (8 << 20));
+    });
+    final car = devices[2]..goOnline(['ws://127.0.0.1:${server.port}']);
+    await until('connected', () => car.relays.connected == 1);
+    await until('cut off', () => car.relays.connected == 0);
+    expect(car.relays.bytes, inInclusiveRange(1 << 20, 4 << 20));
+    await Future.delayed(const Duration(seconds: 1));
+    expect(visits, 1);
+    car.goOffline();
+    await server.close(force: true);
+  });
+
   test('Nonsense from a relay is harmless', () async {
     final server = await HttpServer.bind('127.0.0.1', 0);
     server.listen((request) async {

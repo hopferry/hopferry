@@ -21,22 +21,22 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.3'
           cache: true
       - run: cargo test --locked && cargo build --locked
         working-directory: core
       - run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter analyze
           if [ "$LIVE" = true ]; then export HF_LIVE=1; fi
           HF_PREVIEW="$PWD/previews" LD_LIBRARY_PATH="$PWD/../core/target/debug" flutter test
         working-directory: app
         env:
           LIVE: ${{ inputs.live_relays }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: App-previews
@@ -45,12 +45,12 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.3'
           cache: true
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
@@ -64,10 +64,31 @@ jobs:
         working-directory: core
       - name: Add Maven Central mirror for shared runners
         run: install -Dm644 .github/android-mirror.gradle "$HOME/.gradle/init.d/android-mirror.gradle"
+      - run: flutter pub get --enforce-lockfile
+        working-directory: app
       - run: flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }}
         working-directory: app
+      - run: |
+          apk=$(find app/build/app/outputs -name '*release*.apk' | head -1)
+          cp "$apk" unsigned.apk
+          unzip -l unsigned.apk | grep lib/arm64-v8a/libhopferry.so
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Unsigned-Android-arm64
+          path: unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+  # A separate machine, so no build tool or dependency ever sees the key.
+  sign:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Unsigned-Android-arm64
       - name: Sign and verify APK
-        if: github.ref == 'refs/heads/main'
         env:
           STORE: ${{ secrets.ANDROID_SIGNING_STORE }}
           PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
@@ -76,12 +97,10 @@ jobs:
           umask 077
           tool=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           echo "$STORE" | base64 -d > "$RUNNER_TEMP/sign.p12"
-          apk=$(find app/build/app/outputs -name '*release*.apk' | head -1)
-          "$tool" sign --ks "$RUNNER_TEMP/sign.p12" --ks-type PKCS12 --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HopFerry-Android-arm64.apk "$apk"
+          trap 'rm -f "$RUNNER_TEMP/sign.p12"' EXIT
+          "$tool" sign --ks "$RUNNER_TEMP/sign.p12" --ks-type PKCS12 --ks-pass env:PASSWORD --key-pass env:PASSWORD --out HopFerry-Android-arm64.apk unsigned.apk
           "$tool" verify --verbose --print-certs HopFerry-Android-arm64.apk
-          unzip -l HopFerry-Android-arm64.apk | grep lib/arm64-v8a/libhopferry.so
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: HopFerry-Android-arm64
           path: HopFerry-Android-arm64.apk
@@ -90,13 +109,15 @@ jobs:
     if: github.event_name != 'pull_request' && !inputs.android_only
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.3'
           cache: true
       - run: cargo build --release --locked
         working-directory: core
+      - run: flutter pub get --enforce-lockfile
+        working-directory: app
       - run: flutter build windows
         working-directory: app
       - name: Package Windows application
@@ -106,7 +127,7 @@ jobs:
             if (!(Test-Path "$dir/$file")) { throw "Missing $file" }
           }
           Compress-Archive -Path "$dir/*" -DestinationPath HopFerry-Windows-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: HopFerry-Windows-x64
           path: HopFerry-Windows-x64.zip

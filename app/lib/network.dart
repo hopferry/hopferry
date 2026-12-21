@@ -24,20 +24,35 @@ class Ferry extends ChangeNotifier {
   final peers = <String, DateTime>{};
   final session = Random.secure().nextInt(1 << 31).toRadixString(16);
   static const port = 42751;
-  bool dirty = false;
+  /// Something arrived that isn't saved, or isn't shown yet.
+  bool dirty = false, unseen = false;
   int received = 0;
   bool burstSent = false;
   int? _arrived;
   late final radio = Radio(batch, encounter);
-  late final relays = Relays(core: invoke, arrived: () => dirty = true);
-  List<Json> batch() => (invoke({'op': 'batch'}) as List).cast<Json>();
+  late final relays = Relays(core: invoke, arrived: arrived);
+  void arrived() => dirty = unseen = true;
+
+  // Saves first, so a receipt never leaves before its message is safe.
+  List<Json> batch() {
+    if (dirty) {
+      persist();
+    }
+    return (invoke({'op': 'batch'}) as List).cast<Json>();
+  }
+
   void encounter(String peer, Json? packet) {
     if (peers.length < 128 || peers.containsKey(peer)) {
       peers[peer] = DateTime.now();
     }
-    if (packet != null && invoke({'op': 'receive', 'packet': packet}) == true) {
-      dirty = true;
+    if (packet == null) {
+      return;
     }
+    try {
+      if (invoke({'op': 'receive', 'packet': packet}) == true) {
+        arrived();
+      }
+    } on FormatException {/* Strangers can send anything. Skip it. */}
   }
 
   void broadcast(RawDatagramSocket s, InternetAddress address, Json? packet) {
@@ -184,8 +199,13 @@ class Ferry extends ChangeNotifier {
       if (dirty) {
         persist();
       }
-      view = invoke({'op': 'view'});
-      announce();
+      // Reading a long history every second would be wasteful. Now and then
+      // is enough for items that expire.
+      if (unseen || timer.tick % 5 == 0) {
+        unseen = false;
+        view = invoke({'op': 'view'});
+        announce();
+      }
       notifyListeners();
       if (Platform.isAndroid) {
         radio.tune(!onScreen);
