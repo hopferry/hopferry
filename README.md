@@ -31,10 +31,10 @@ Every connected HopFerry device helps automatically over **Bluetooth or local Wi
 
 | Device | [Get the preview](https://github.com/hopferry/hopferry/releases) | Open it |
 | --- | --- | --- |
-| Android 12+ · ARM64 | [**HopFerry-Android-arm64.apk**](https://github.com/hopferry/hopferry/releases/download/v0.3.0-preview.1/HopFerry-Android-arm64.apk) | Open the APK on your phone. |
-| Windows 11 · x64 | [**HopFerry-Windows-x64.zip**](https://github.com/hopferry/hopferry/releases/download/v0.3.0-preview.1/HopFerry-Windows-x64.zip) | Extract the entire folder, then open `hopferry.exe`. |
+| Android 12+ · ARM64 | [**HopFerry-Android-arm64.apk**](https://github.com/hopferry/hopferry/releases/download/v0.3.1-preview.1/HopFerry-Android-arm64.apk) | Open the APK on your phone. |
+| Windows 11 · x64 | [**HopFerry-Windows-x64.zip**](https://github.com/hopferry/hopferry/releases/download/v0.3.1-preview.1/HopFerry-Windows-x64.zip) | Extract the entire folder, then open `hopferry.exe`. |
 
-Check each download against the [SHA-256 file](https://github.com/hopferry/hopferry/releases/download/v0.3.0-preview.1/SHA256SUMS.txt). The Windows app is unsigned and Windows may display a SmartScreen warning.
+Check each download against the [SHA-256 file](https://github.com/hopferry/hopferry/releases/download/v0.3.1-preview.1/SHA256SUMS.txt). The Windows app is unsigned and Windows may display a SmartScreen warning.
 
 <img align="right" src="https://raw.githubusercontent.com/hopferry/hopferry/main/preview.png" width="192" alt="Welcome screen showing a little ferry on the water">
 
@@ -80,6 +80,12 @@ HopFerry’s original code is available under the [Apache License 2.0](LICENSE).
 - [x] Automatic forwarding over nearby Bluetooth and local Wi-Fi connections
 - [x] Simulated house → car → house → car handoff and interrupted-transfer tests
 
+### New in 0.3.1
+
+- [x] Security review by the project, with fixes for malformed messages, hostile relays and scanner statistics
+- [x] An interrupted pairing can be repaired with a new invitation
+- [x] Messages that arrive before their confirmation are kept, and undeliverable text is refused when sending
+
 ### New in 0.3.0
 
 - [x] Optional Wi-Fi internet through public relays, so a message can go online once a carrier reaches Wi-Fi
@@ -98,7 +104,7 @@ HopFerry’s original code is available under the [Apache License 2.0](LICENSE).
 - [ ] Measure real handoff times on Android and Windows, including locked screens and short encounters.
 - [ ] Compare battery use during a day of walking, stationary use and travel.
 - [ ] Prioritise unseen messages during short encounters and reduce redundant copies.
-- [ ] Test queue exhaustion, replay protection and recovery after interrupted pairing.
+- [ ] Stop strangers from filling the space set aside for carrying messages.
 - [ ] Improve status messages when the radios are off or a delivery expires.
 - [ ] Arrange an independent protocol review and evaluate forward secrecy before recommending sensitive use.
 - [ ] Sign Windows releases with a trusted publisher identity.
